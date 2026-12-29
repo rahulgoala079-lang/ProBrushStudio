@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/background">
+
+    <!-- OpenGL ES 3.0 canvas surface -->
+    <com.probrush.studio.CanvasGLSurfaceView
+        android:id="@+id/canvasView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Transparent overlay that draws the live brush-size preview circle -->
+    <com.probrush.studio.BrushPreviewView
+        android:id="@+id/brushPreview"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Top bar: Undo / Redo / Clear / Eraser / Color -->
+    <LinearLayout
+        android:id="@+id/topBar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="14dp"
+        android:background="@drawable/bg_panel"
+        android:orientation="horizontal"
+        android:padding="4dp">
+
+        <TextView
+            android:id="@+id/undoButton"
+            style="@style/TopButton"
+            android:text="@string/action_undo" />
+
+        <TextView
+            android:id="@+id/redoButton"
+            style="@style/TopButton"
+            android:text="@string/action_redo" />
+
+        <TextView
+            android:id="@+id/clearButton"
+            style="@style/TopButton"
+            android:text="@string/action_clear" />
+
+        <TextView
+            android:id="@+id/eraserButton"
+            style="@style/TopButton"
+            android:text="@string/action_eraser" />
+
+        <TextView
+            android:id="@+id/colorButton"
+            style="@style/TopButton"
+            android:text="@string/action_color" />
+    </LinearLayout>
+
+    <!-- Left sidebar: brush size + brush opacity -->
+    <LinearLayout
+        android:id="@+id/sideBar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="start|center_vertical"
+        android:layout_marginStart="10dp"
+        android:background="@drawable/bg_panel"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingLeft="4dp"
+        android:paddingTop="10dp"
+        android:paddingRight="4dp"
+        android:paddingBottom="10dp">
+
+        <TextView
+            style="@style/SideLabel"
+            android:text="@string/label_size" />
+
+        <FrameLayout
+            android:layout_width="48dp"
+            android:layout_height="190dp">
+
+            <SeekBar
+                android:id="@+id/sizeSeek"
+                android:layout_width="190dp"
+                android:layout_height="48dp"
+                android:layout_gravity="center"
+                android:max="100"
+                android:progress="50"
+                android:rotation="-90" />
+        </FrameLayout>
+
+        <TextView
+            style="@style/SideLabel"
+            android:layout_marginTop="6dp"
+            android:text="@string/label_opacity" />
+
+        <FrameLayout
+            android:layout_width="48dp"
+            android:layout_height="190dp">
+
+            <SeekBar
+                android:id="@+id/opacitySeek"
+                android:layout_width="190dp"
+                android:layout_height="48dp"
+                android:layout_gravity="center"
+                android:max="100"
+                android:progress="100"
+                android:rotation="-90" />
+        </FrameLayout>
+    </LinearLayout>
+
+</FrameLayout>

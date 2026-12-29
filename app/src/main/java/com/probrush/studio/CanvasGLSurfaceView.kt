@@ -1,0 +1,507 @@
+package com.probrush.studio
+
+import android.content.Context
+import android.opengl.GLSurfaceView
+import android.opengl.Matrix
+import android.util.AttributeSet
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+/**
+ * 2D camera for the canvas: an orthographic view centred on [centerX]/[centerY]
+ * (canvas pixels), scaled by [zoom] and rotated by [rotation] (radians).
+ *
+ * Canvas -> screen:   screen = screenCentre + R(rotation) * (canvas - centre) * scale
+ * where scale = fitScale * zoom.
+ *
+ * All fields are volatile because the UI thread moves the camera and reads it back
+ * for unprojection while the GL thread builds the view matrix from it.
+ */
+class Camera2D {
+
+    companion object {
+        /** Canvas edge in pixels. */
+        const val CANVAS_SIZE = 2048
+        const val MIN_ZOOM = 0.25f
+        const val MAX_ZOOM = 24f
+    }
+
+    @Volatile var centerX: Float = CANVAS_SIZE * 0.5f
+    @Volatile var centerY: Float = CANVAS_SIZE * 0.5f
+    @Volatile var zoom: Float = 1f
+    @Volatile var rotation: Float = 0f
+    @Volatile var viewportWidth: Int = 1
+    @Volatile var viewportHeight: Int = 1
+
+    private val tmpA = FloatArray(16)
+    private val tmpB = FloatArray(16)
+    private val ndcFromScreen = FloatArray(16)
+    private val inverse = FloatArray(16)
+    private val scratch = FloatArray(16)
+    private val anchor = FloatArray(2)
+
+    /** Scale that makes the whole canvas fit the viewport at zoom = 1. */
+    fun fitScale(): Float =
+        min(viewportWidth.toFloat() / CANVAS_SIZE, viewportHeight.toFloat() / CANVAS_SIZE)
+
+    /** Canvas pixels -> screen pixels. */
+    fun currentScale(): Float = fitScale() * zoom
+
+    /** Puts the whole canvas in view, unrotated. */
+    fun reset() {
+        centerX = CANVAS_SIZE * 0.5f
+        centerY = CANVAS_SIZE * 0.5f
+        zoom = 1f
+        rotation = 0f
+    }
+
+    /**
+     * Builds the 4x4 matrix that maps canvas pixels to NDC (y flipped for the screen).
+     * This is the matrix the screen quad is drawn with.
+     */
+    @Synchronized
+    fun buildViewMatrix(out: FloatArray) {
+        val s = currentScale()
+
+        // Screen pixels: T(screen centre) * R * S * T(-camera centre)
+        Matrix.setIdentityM(tmpA, 0)
+        Matrix.translateM(tmpA, 0, viewportWidth * 0.5f, viewportHeight * 0.5f, 0f)
+        Matrix.rotateM(tmpA, 0, rotation * 180f / PI.toFloat(), 0f, 0f, 1f)
+        Matrix.scaleM(tmpA, 0, s, s, 1f)
+        Matrix.translateM(tmpA, 0, -centerX, -centerY, 0f)
+
+        // Screen pixels -> NDC (x right, y down -> NDC y up).
+        ndcFromScreen.fill(0f)
+        ndcFromScreen[0] = 2f / viewportWidth
+        ndcFromScreen[5] = -2f / viewportHeight
+        ndcFromScreen[10] = 1f
+        ndcFromScreen[12] = -1f
+        ndcFromScreen[13] = 1f
+        ndcFromScreen[15] = 1f
+
+        Matrix.multiplyMM(out, 0, ndcFromScreen, 0, tmpA, 0)
+    }
+
+    /**
+     * Inverse-matrix mapping from screen coordinates to canvas coordinates.
+     * The result is written to [out] as `[canvasX, canvasY]`.
+     */
+    @Synchronized
+    fun screenToCanvas(screenX: Float, screenY: Float, out: FloatArray) {
+        buildViewMatrix(scratch)
+        if (!Matrix.invertM(inverse, 0, scratch, 0)) {
+            out[0] = centerX
+            out[1] = centerY
+            return
+        }
+        val ndcX = screenX / viewportWidth * 2f - 1f
+        val ndcY = 1f - screenY / viewportHeight * 2f
+        out[0] = inverse[0] * ndcX + inverse[4] * ndcY + inverse[12]
+        out[1] = inverse[1] * ndcX + inverse[5] * ndcY + inverse[13]
+    }
+
+    /**
+     * Applies a two-finger transform around a focal point.
+     *
+     * The canvas point that sat under [prevFocalX]/[prevFocalY] is kept under
+     * [focalX]/[focalY] after zooming by [zoomFactor] and rotating by [angleDelta].
+     */
+    @Synchronized
+    fun applyGesture(
+        prevFocalX: Float,
+        prevFocalY: Float,
+        focalX: Float,
+        focalY: Float,
+        zoomFactor: Float,
+        angleDelta: Float
+    ) {
+        screenToCanvas(prevFocalX, prevFocalY, anchor)
+
+        val newZoom = (zoom * zoomFactor).coerceIn(MIN_ZOOM, MAX_ZOOM)
+        val newRotation = rotation + angleDelta
+        val s = fitScale() * newZoom
+
+        // Where the anchor must sit relative to the screen centre now.
+        val px = focalX - viewportWidth * 0.5f
+        val py = focalY - viewportHeight * 0.5f
+        val c = cos(newRotation)
+        val sn = sin(newRotation)
+        // R(-rotation) * p
+        val rx = c * px + sn * py
+        val ry = -sn * px + c * py
+
+        zoom = newZoom
+        rotation = newRotation
+        centerX = anchor[0] - rx / s
+        centerY = anchor[1] - ry / s
+    }
+}
+
+/**
+ * Full-screen OpenGL ES 3.0 surface that owns the touch / gesture handling.
+ *
+ *  - One finger draws. Input is read with historical samples and pressure, mapped to
+ *    canvas space through the camera's inverse matrix, and turned into dabs by
+ *    [StrokeInterpolator].
+ *  - Two fingers pan, pinch-zoom and rotate around the focal point.
+ *  - Two-finger tap = undo, three-finger tap = redo.
+ *
+ * All OpenGL work is handed to the render thread with `queueEvent`.
+ */
+class CanvasGLSurfaceView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null
+) : GLSurfaceView(context, attrs) {
+
+    private companion object {
+        const val MODE_NONE = 0
+        const val MODE_PENDING = 1   // one finger down, not yet a stroke
+        const val MODE_DRAW = 2
+        const val MODE_GESTURE = 3
+
+        const val TAP_TIMEOUT_MS = 350L
+    }
+
+    val camera = Camera2D()
+    val brush = BrushSettings()
+    private val renderer = CanvasRenderer(camera, brush)
+    private val interpolator = StrokeInterpolator(brush)
+
+    /** Notified on the UI thread whenever undo/redo availability changes. */
+    var onHistoryChanged: ((Boolean, Boolean) -> Unit)? = null
+
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val canvasPoint = FloatArray(2)
+
+    // ---- touch state (UI thread) ---------------------------------------------
+    private var mode = MODE_NONE
+    private var downTime = 0L
+    private var downX = 0f
+    private var downY = 0f
+    private var downPressure = 0.5f
+    private var maxPointers = 1
+    private var gestureMoved = false
+
+    // ---- gesture baseline ------------------------------------------------------
+    private var gestureValid = false
+    private var gFocalX = 0f
+    private var gFocalY = 0f
+    private var gDist = 1f
+    private var gAngle = 0f
+
+    // ---- velocity-derived pressure --------------------------------------------
+    private var lastMoveTime = 0L
+    private var lastMoveX = 0f
+    private var lastMoveY = 0f
+    private var velocityPressure = 0.6f
+
+    init {
+        setEGLContextClientVersion(3)
+        setPreserveEGLContextOnPause(true)
+        setRenderer(renderer)
+        renderMode = RENDERMODE_WHEN_DIRTY
+
+        interpolator.onDabs = { data, count ->
+            val copy = FloatArray(count * StrokeInterpolator.STRIDE)
+            System.arraycopy(data, 0, copy, 0, copy.size)
+            queueEvent { renderer.submitDabs(copy, count) }
+        }
+        renderer.onHistoryChanged = { canUndo, canRedo ->
+            post { onHistoryChanged?.invoke(canUndo, canRedo) }
+        }
+    }
+
+    // =====================================================================
+    // Public commands
+    // =====================================================================
+
+    fun undo() {
+        queueEvent {
+            renderer.undo()
+            requestRender()
+        }
+        requestRender()
+    }
+
+    fun redo() {
+        queueEvent {
+            renderer.redo()
+            requestRender()
+        }
+        requestRender()
+    }
+
+    fun clearCanvas() {
+        queueEvent {
+            renderer.clearCanvas()
+            requestRender()
+        }
+        requestRender()
+    }
+
+    fun release() {
+        queueEvent { renderer.releaseGl() }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val first = camera.viewportWidth <= 1
+        camera.viewportWidth = w
+        camera.viewportHeight = h
+        if (first) camera.reset()
+    }
+
+    // =====================================================================
+    // Touch handling
+    // =====================================================================
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> onDown(event)
+            MotionEvent.ACTION_POINTER_DOWN -> onPointerDown(event)
+            MotionEvent.ACTION_MOVE -> onMove(event)
+            MotionEvent.ACTION_POINTER_UP -> onPointerUp(event)
+            MotionEvent.ACTION_UP -> onUp(event)
+            MotionEvent.ACTION_CANCEL -> {
+                interpolator.cancel()
+                mode = MODE_NONE
+            }
+        }
+        return true
+    }
+
+    private fun onDown(event: MotionEvent) {
+        downTime = event.eventTime
+        downX = event.x
+        downY = event.y
+        downPressure = event.pressure
+        maxPointers = 1
+        gestureMoved = false
+        gestureValid = false
+        lastMoveTime = 0L
+        velocityPressure = 0.6f
+        mode = MODE_PENDING
+    }
+
+    private fun onPointerDown(event: MotionEvent) {
+        maxPointers = max(maxPointers, event.pointerCount)
+
+        when (mode) {
+            MODE_PENDING -> {
+                // A second finger arrived before the first one drew anything:
+                // this is a gesture, not a stroke.
+                mode = MODE_GESTURE
+            }
+            MODE_DRAW -> {
+                interpolator.end()
+                requestRender()
+                mode = MODE_GESTURE
+            }
+        }
+        sampleGesture(event, -1)
+    }
+
+    private fun onMove(event: MotionEvent) {
+        when (mode) {
+            MODE_PENDING -> {
+                if (hypot(event.x - downX, event.y - downY) <= touchSlop) return
+                beginStroke()
+                handleDrawMove(event)
+            }
+            MODE_DRAW -> {
+                if (event.pointerCount > 1) {
+                    interpolator.end()
+                    requestRender()
+                    mode = MODE_GESTURE
+                    sampleGesture(event, -1)
+                    return
+                }
+                handleDrawMove(event)
+            }
+            MODE_GESTURE -> {
+                if (event.pointerCount >= 2) applyGestureMove(event)
+            }
+        }
+    }
+
+    private fun onPointerUp(event: MotionEvent) {
+        // Re-baseline on the fingers that stay down (the lifting pointer is skipped).
+        sampleGesture(event, event.actionIndex)
+    }
+
+    private fun onUp(event: MotionEvent) {
+        val duration = event.eventTime - downTime
+        when (mode) {
+            MODE_PENDING -> {
+                // Single tap: drop one dab.
+                placeTapDot(event.x, event.y)
+            }
+            MODE_GESTURE -> {
+                if (!gestureMoved && duration <= TAP_TIMEOUT_MS) {
+                    when (maxPointers) {
+                        2 -> undo()
+                        3 -> redo()
+                    }
+                }
+            }
+            MODE_DRAW -> {
+                interpolator.end()
+                requestRender()
+            }
+        }
+        mode = MODE_NONE
+        gestureValid = false
+    }
+
+    // =====================================================================
+    // Stroke
+    // =====================================================================
+
+    private fun beginStroke() {
+        camera.screenToCanvas(downX, downY, canvasPoint)
+        // Snapshot first, then the dabs: queueEvent keeps that order on the GL thread.
+        queueEvent { renderer.beginStroke() }
+        interpolator.begin(canvasPoint[0], canvasPoint[1], downPressure)
+        lastMoveTime = downTime
+        lastMoveX = downX
+        lastMoveY = downY
+        mode = MODE_DRAW
+        requestRender()
+    }
+
+    private fun handleDrawMove(event: MotionEvent) {
+        val toolType = event.getToolType(0)
+
+        // Replay the batched samples the touch driver collected between frames.
+        val historySize = event.historySize
+        for (i in 0 until historySize) {
+            val sx = event.getHistoricalX(i)
+            val sy = event.getHistoricalY(i)
+            val time = event.getHistoricalEventTime(i)
+            val pressure = resolvePressure(toolType, event.getHistoricalPressure(i), sx, sy, time)
+            camera.screenToCanvas(sx, sy, canvasPoint)
+            interpolator.addPoint(canvasPoint[0], canvasPoint[1], pressure)
+        }
+
+        val sx = event.x
+        val sy = event.y
+        val pressure = resolvePressure(toolType, event.pressure, sx, sy, event.eventTime)
+        camera.screenToCanvas(sx, sy, canvasPoint)
+        interpolator.addPoint(canvasPoint[0], canvasPoint[1], pressure)
+
+        requestRender()
+    }
+
+    private fun placeTapDot(sx: Float, sy: Float) {
+        camera.screenToCanvas(sx, sy, canvasPoint)
+        queueEvent { renderer.beginStroke() }
+        interpolator.begin(canvasPoint[0], canvasPoint[1], 0.6f)
+        interpolator.end()
+        requestRender()
+    }
+
+    /**
+     * Stylus pressure when a stylus/eraser tool is in use, otherwise a velocity based
+     * pressure: faster strokes get thinner and lighter (Procreate's default behaviour).
+     */
+    private fun resolvePressure(
+        toolType: Int,
+        rawPressure: Float,
+        screenX: Float,
+        screenY: Float,
+        time: Long
+    ): Float {
+        val isStylus =
+            toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER
+        if (isStylus && rawPressure > 0.001f) {
+            return rawPressure.coerceIn(0.05f, 1f)
+        }
+
+        if (lastMoveTime == 0L) {
+            lastMoveTime = time
+            lastMoveX = screenX
+            lastMoveY = screenY
+            return velocityPressure
+        }
+        val dt = max(1L, time - lastMoveTime).toFloat()
+        val dist = hypot(screenX - lastMoveX, screenY - lastMoveY)
+        lastMoveTime = time
+        lastMoveX = screenX
+        lastMoveY = screenY
+
+        val speed = dist / dt                       // screen pixels per millisecond
+        val target = (1f - speed / 2.2f).coerceIn(0.25f, 1f)
+        velocityPressure = velocityPressure * 0.6f + target * 0.4f
+        return velocityPressure
+    }
+
+    // =====================================================================
+    // Gestures
+    // =====================================================================
+
+    /** Records the focal point, span and angle of the first two active pointers. */
+    private fun sampleGesture(event: MotionEvent, skipIndex: Int) {
+        var first = -1
+        var second = -1
+        for (i in 0 until event.pointerCount) {
+            if (i == skipIndex) continue
+            if (first < 0) {
+                first = i
+            } else if (second < 0) {
+                second = i
+                break
+            }
+        }
+        if (first < 0 || second < 0) {
+            gestureValid = false
+            return
+        }
+        val x0 = event.getX(first)
+        val y0 = event.getY(first)
+        val x1 = event.getX(second)
+        val y1 = event.getY(second)
+        gFocalX = (x0 + x1) * 0.5f
+        gFocalY = (y0 + y1) * 0.5f
+        gDist = hypot(x1 - x0, y1 - y0)
+        gAngle = atan2((y1 - y0).toDouble(), (x1 - x0).toDouble()).toFloat()
+        gestureValid = true
+    }
+
+    private fun applyGestureMove(event: MotionEvent) {
+        if (!gestureValid) {
+            sampleGesture(event, -1)
+            return
+        }
+        val prevFocalX = gFocalX
+        val prevFocalY = gFocalY
+        val prevDist = gDist
+        val prevAngle = gAngle
+
+        sampleGesture(event, -1)
+        if (!gestureValid || prevDist < 1f || gDist < 1f) return
+
+        val zoomFactor = gDist / prevDist
+        var angleDelta = gAngle - prevAngle
+        while (angleDelta > PI.toFloat()) angleDelta -= (2f * PI).toFloat()
+        while (angleDelta < -PI.toFloat()) angleDelta += (2f * PI).toFloat()
+
+        camera.applyGesture(prevFocalX, prevFocalY, gFocalX, gFocalY, zoomFactor, angleDelta)
+
+        if (abs(gFocalX - prevFocalX) > touchSlop * 0.3f ||
+            abs(gFocalY - prevFocalY) > touchSlop * 0.3f ||
+            abs(angleDelta) > 0.06f ||
+            abs(zoomFactor - 1f) > 0.04f
+        ) {
+            gestureMoved = true
+        }
+        requestRender()
+    }
+}
