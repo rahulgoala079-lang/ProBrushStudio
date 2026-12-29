@@ -1,6 +1,7 @@
 package com.probrush.studio
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import android.util.AttributeSet
@@ -178,6 +179,12 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     /** Notified on the UI thread whenever undo/redo availability changes. */
     var onHistoryChanged: ((Boolean, Boolean) -> Unit)? = null
 
+    /** Notified on the UI thread with a top-first layer snapshot after every change. */
+    var onLayersChanged: ((List<LayerInfo>) -> Unit)? = null
+
+    /** Notified on the UI thread with a fresh layer thumbnail (after a stroke ends). */
+    var onThumbnail: ((Int, Bitmap) -> Unit)? = null
+
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val canvasPoint = FloatArray(2)
 
@@ -217,6 +224,12 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         renderer.onHistoryChanged = { canUndo, canRedo ->
             post { onHistoryChanged?.invoke(canUndo, canRedo) }
         }
+        renderer.onLayersChanged = { list ->
+            post { onLayersChanged?.invoke(list) }
+        }
+        renderer.onThumbnail = { layerId, bitmap ->
+            post { onThumbnail?.invoke(layerId, bitmap) }
+        }
     }
 
     // =====================================================================
@@ -241,10 +254,110 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
 
     fun clearCanvas() {
         queueEvent {
-            renderer.clearCanvas()
+            renderer.clearActiveLayer()
             requestRender()
         }
         requestRender()
+    }
+
+    // ---- layer commands (all run on the GL thread) ------------------------------
+
+    fun addLayer() {
+        queueEvent {
+            renderer.addLayer()
+            requestRender()
+        }
+        requestRender()
+    }
+
+    fun deleteLayer(id: Int) {
+        queueEvent {
+            renderer.deleteLayer(id)
+            requestRender()
+        }
+        requestRender()
+    }
+
+    fun duplicateLayer(id: Int) {
+        queueEvent {
+            renderer.duplicateLayer(id)
+            requestRender()
+        }
+        requestRender()
+    }
+
+    fun clearLayer(id: Int) {
+        queueEvent {
+            renderer.clearLayer(id)
+            requestRender()
+        }
+        requestRender()
+    }
+
+    fun moveLayerUp(id: Int) = moveLayer(id, 1)
+
+    fun moveLayerDown(id: Int) = moveLayer(id, -1)
+
+    private fun moveLayer(id: Int, delta: Int) {
+        queueEvent {
+            renderer.moveLayer(id, delta)
+            requestRender()
+        }
+        requestRender()
+    }
+
+    fun setActiveLayer(id: Int) {
+        queueEvent { renderer.setActiveLayer(id) }
+    }
+
+    fun setLayerOpacity(id: Int, opacity: Float) {
+        queueEvent {
+            renderer.setLayerOpacity(id, opacity)
+            requestRender()
+        }
+    }
+
+    fun setLayerBlendMode(id: Int, mode: BlendMode) {
+        queueEvent {
+            renderer.setLayerBlendMode(id, mode)
+            requestRender()
+        }
+    }
+
+    fun setLayerVisible(id: Int, visible: Boolean) {
+        queueEvent {
+            renderer.setLayerVisible(id, visible)
+            requestRender()
+        }
+    }
+
+    fun setLayerAlphaLock(id: Int, lock: Boolean) {
+        queueEvent { renderer.setLayerAlphaLock(id, lock) }
+    }
+
+    fun setLayerClipped(id: Int, clipped: Boolean) {
+        queueEvent {
+            renderer.setLayerClipped(id, clipped)
+            requestRender()
+        }
+    }
+
+    fun setBackgroundColor(color: Int) {
+        queueEvent {
+            renderer.setBackgroundColor(color)
+            requestRender()
+        }
+    }
+
+    fun setBackgroundVisible(visible: Boolean) {
+        queueEvent {
+            renderer.setBackgroundVisible(visible)
+            requestRender()
+        }
+    }
+
+    fun requestThumbnail(layerId: Int) {
+        queueEvent { renderer.requestThumbnail(layerId) }
     }
 
     fun release() {
@@ -301,8 +414,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
                 mode = MODE_GESTURE
             }
             MODE_DRAW -> {
-                interpolator.end()
-                requestRender()
+                finishStroke()
                 mode = MODE_GESTURE
             }
         }
@@ -318,8 +430,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
             }
             MODE_DRAW -> {
                 if (event.pointerCount > 1) {
-                    interpolator.end()
-                    requestRender()
+                    finishStroke()
                     mode = MODE_GESTURE
                     sampleGesture(event, -1)
                     return
@@ -353,12 +464,18 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
                 }
             }
             MODE_DRAW -> {
-                interpolator.end()
-                requestRender()
+                finishStroke()
             }
         }
         mode = MODE_NONE
         gestureValid = false
+    }
+
+    /** Ends the interpolated stroke and lets the renderer draw its tail and refresh the thumbnail. */
+    private fun finishStroke() {
+        interpolator.end()
+        queueEvent { renderer.endStroke() }
+        requestRender()
     }
 
     // =====================================================================
@@ -405,6 +522,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         queueEvent { renderer.beginStroke() }
         interpolator.begin(canvasPoint[0], canvasPoint[1], 0.6f)
         interpolator.end()
+        queueEvent { renderer.endStroke() }
         requestRender()
     }
 

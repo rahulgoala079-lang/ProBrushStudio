@@ -1,5 +1,6 @@
 package com.probrush.studio
 
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
@@ -12,15 +13,15 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
 /**
- * OpenGL ES 3.0 painter.
+ * OpenGL ES 3.0 painter with a multi-layer stack and GPU blend modes.
  *
- *  - The artwork lives in a 2048x2048 RGBA texture attached to an FBO (the "canvas").
- *  - A stroke is a batch of brush dabs rendered with `glDrawArraysInstanced`: one quad,
- *    one instance per dab, each instance carrying its own centre, radius, rotation,
- *    alpha and grain seed.
- *  - Every fragment is premultiplied, so the blend is (ONE, ONE_MINUS_SRC_ALPHA) and
- *    the eraser is (ZERO, ONE_MINUS_SRC_ALPHA).
- *  - The canvas is shown on screen by drawing a quad through the 2D camera matrix.
+ *  - Every paint layer is a 2048x2048 RGBA8 texture + FBO ([LayerManager]).
+ *  - Strokes (instanced brush dabs) are rendered into the active layer's FBO.
+ *  - A ping-pong compositor walks the stack bottom to top: each pass reads the
+ *    accumulated result and the layer texture and writes the blended result into the
+ *    other composite FBO, using the blend shader for Normal / Multiply / Screen /
+ *    Overlay / Add / Color Dodge. Clipping masks use the alpha of the clip base layer.
+ *  - The final composite texture is drawn on screen through the 2D camera matrix.
  */
 class CanvasRenderer(
     private val camera: Camera2D,
@@ -44,6 +45,12 @@ class CanvasRenderer(
 
         /** Checkerboard cells across the canvas. */
         private const val CHECKER_CELLS = 32f
+
+        /** Layer thumbnail edge in pixels. */
+        const val THUMB_SIZE = 96
+
+        /** Most paint layers (the background layer is extra). */
+        const val MAX_LAYERS = 16
 
         // ---- instanced brush ------------------------------------------------
         private const val BRUSH_VERTEX_SHADER = """#version 300 es
@@ -159,19 +166,94 @@ void main() {
     fragColor = vec4(fall, grain, 0.0, 1.0);
 }
 """
+
+        // ---- layer compositor: premultiplied blend modes ----------------------
+        private const val BLEND_FRAGMENT_SHADER = """#version 300 es
+precision mediump float;
+
+in vec2 vUv;
+
+uniform sampler2D uSrc;
+uniform sampler2D uDst;
+uniform sampler2D uMask;
+uniform int uMode;
+uniform float uOpacity;
+uniform int uUseClip;
+
+out vec4 fragColor;
+
+vec3 colorDodge(vec3 dc, vec3 sc) {
+    vec3 d = min(vec3(1.0), dc / max(1.0 - sc, vec3(0.00001)));
+    d = mix(d, vec3(1.0), step(1.0, sc));
+    d = mix(vec3(0.0), d, step(0.0001, dc));
+    return d;
+}
+
+vec3 blendColor(vec3 dc, vec3 sc, int mode) {
+    if (mode == 1) return dc * sc;
+    if (mode == 2) return dc + sc - dc * sc;
+    if (mode == 3) return mix(2.0 * dc * sc, 1.0 - 2.0 * (1.0 - dc) * (1.0 - sc), step(0.5, dc));
+    if (mode == 4) return min(vec3(1.0), dc + sc);
+    if (mode == 5) return colorDodge(dc, sc);
+    return sc;
+}
+
+void main() {
+    vec4 s = texture(uSrc, vUv);
+    vec4 d = texture(uDst, vUv);
+
+    float mask = 1.0;
+    if (uUseClip == 1) {
+        mask = texture(uMask, vUv).a;
+    }
+
+    float a = clamp(s.a * uOpacity * mask, 0.0, 1.0);
+    vec3 sc = s.a > 0.0001 ? s.rgb / s.a : vec3(0.0);
+    float da = d.a;
+    vec3 dc = da > 0.0001 ? d.rgb / da : vec3(0.0);
+
+    vec3 blended = blendColor(dc, sc, uMode);
+    vec3 cs = mix(sc, blended, da);
+
+    vec3 co = a * cs + (1.0 - a) * d.rgb;
+    float ao = a + da * (1.0 - a);
+
+    fragColor = vec4(co, ao);
+}
+"""
     }
 
     /** Called on the GL thread whenever undo/redo availability may have changed. */
     var onHistoryChanged: ((Boolean, Boolean) -> Unit)? = null
 
+    /** Called on the GL thread with a top-first snapshot whenever the layer stack changes. */
+    var onLayersChanged: ((List<LayerInfo>) -> Unit)? = null
+
+    /** Called on the GL thread with a freshly rendered thumbnail of a layer. */
+    var onThumbnail: ((Int, Bitmap) -> Unit)? = null
+
+    /** The layer stack (created here, GL work happens on the GL thread). */
+    val layers = LayerManager(CANVAS_SIZE, CANVAS_SIZE, MAX_LAYERS)
+
+    private var undoManager: UndoManager? = null
+
     // ---- GL objects -----------------------------------------------------------
-    private var canvasFbo = 0
-    private var canvasTex = 0
+    private var compFboA = 0
+    private var compFboB = 0
+    private var compTexA = 0
+    private var compTexB = 0
+
+    /** Whichever composite texture holds the latest bottom-to-top result. */
+    private var compositeTex = 0
+
+    private var thumbFbo = 0
+    private var thumbTex = 0
 
     private var brushProgram = 0
     private var quadProgram = 0
     private var checkerProgram = 0
     private var brushTexProgram = 0
+    private var blendProgram = 0
 
     private var uBrushViewProj = -1
     private var uBrushColor = -1
@@ -189,15 +271,25 @@ void main() {
     private var uGenMatrix = -1
     private var uGenSize = -1
 
+    private var uBlendMatrix = -1
+    private var uBlendSize = -1
+    private var uBlendSrc = -1
+    private var uBlendDst = -1
+    private var uBlendMask = -1
+    private var uBlendMode = -1
+    private var uBlendOpacity = -1
+    private var uBlendClip = -1
+
     private var quadVbo = 0        // unit quad, [0,1]^2
     private var brushQuadVbo = 0   // dab quad, [-1,1]^2
     private var instanceVbo = 0    // dab instances
 
     private var brushTex = 0
 
-    private var undoManager: UndoManager? = null
-
     private var strokeEraser = false
+    private var strokeAlphaLock = false
+
+    private var compositeDirty = true
 
     // ---- dab queue (GL thread only) -------------------------------------------
     private var pending = FloatArray(STRIDE * 512)
@@ -207,6 +299,10 @@ void main() {
         .allocateDirect(MAX_INSTANCES * STRIDE * 4)
         .order(ByteOrder.nativeOrder())
         .asFloatBuffer()
+
+    private val thumbScratch: ByteBuffer = ByteBuffer
+        .allocateDirect(THUMB_SIZE * THUMB_SIZE * 4)
+        .order(ByteOrder.nativeOrder())
 
     // ---- matrices ---------------------------------------------------------------
     /** Canvas pixels -> FBO NDC. y is flipped so that texture v grows with canvas y. */
@@ -250,11 +346,21 @@ void main() {
         buildPrograms()
         buildBuffers()
         generateBrushTexture()
-        createCanvas()
+        createCompositeTargets()
+        createThumbnailTarget()
 
-        undoManager = UndoManager(CANVAS_SIZE, CANVAS_SIZE)
+        layers.initialize()
+        undoManager = UndoManager(layers, CANVAS_SIZE, CANVAS_SIZE)
         pendingCount = 0
+        compositeDirty = true
+        notifyLayers()
         notifyHistory()
+
+        // Fill the layers panel thumbnails for the layers that already exist.
+        for (i in 0 until layers.count) {
+            val layer = layers.get(i)
+            if (!layer.isBackground) requestThumbnail(layer.id)
+        }
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -264,20 +370,37 @@ void main() {
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        if (canvasFbo == 0 || canvasTex == 0) return
+        if (compFboA == 0) return
         drawPendingDabs()
+        if (compositeDirty) {
+            compositeLayers()
+            compositeDirty = false
+        }
         drawToScreen()
     }
 
     // =====================================================================
-    // Commands (all called on the GL thread, via queueEvent)
+    // Stroke commands (GL thread)
     // =====================================================================
 
-    /** Starts a stroke: flush what is queued, snapshot the canvas for undo, latch the eraser. */
+    /** Starts a stroke: flush what is queued, snapshot the layer for undo, latch the brush state. */
     fun beginStroke() {
         drawPendingDabs()
-        undoManager?.pushUndoSnapshot(canvasFbo)
+        val active = layers.activeLayer ?: return
+
+        if (active.isBackground) {
+            // The background layer cannot be painted on: add a layer above it instead.
+            if (layers.paintLayerCount >= MAX_LAYERS) return
+            val created = layers.createLayerAboveActive()
+            undoManager?.pushLayerAdded(created.id, layers.indexOf(created.id))
+            notifyLayers()
+        } else {
+            undoManager?.pushPixels(active.id)
+        }
+
+        val target = layers.activeLayer ?: return
         strokeEraser = brush.eraser
+        strokeAlphaLock = target.alphaLock
         notifyHistory()
     }
 
@@ -294,28 +417,189 @@ void main() {
         pendingCount += count
     }
 
+    /** Ends a stroke: draws the tail and refreshes the active layer's thumbnail. */
+    fun endStroke() {
+        drawPendingDabs()
+        val layer = layers.activeLayer ?: return
+        if (!layer.isBackground) requestThumbnail(layer.id)
+    }
+
     fun undo() {
         drawPendingDabs()
-        undoManager?.undo(canvasFbo)
-        notifyHistory()
+        if (undoManager?.undo() == true) {
+            markDirty()
+            notifyLayers()
+            notifyHistory()
+        }
     }
 
     fun redo() {
         drawPendingDabs()
-        undoManager?.redo(canvasFbo)
-        notifyHistory()
+        if (undoManager?.redo() == true) {
+            markDirty()
+            notifyLayers()
+            notifyHistory()
+        }
     }
 
-    fun clearCanvas() {
+    /** Clears the active layer (undoable). */
+    fun clearActiveLayer() {
+        val layer = layers.activeLayer ?: return
+        clearLayer(layer.id)
+    }
+
+    /** Clears one layer (undoable). */
+    fun clearLayer(id: Int) {
         drawPendingDabs()
-        undoManager?.pushUndoSnapshot(canvasFbo)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, canvasFbo)
+        val layer = layers.findById(id) ?: return
+        if (layer.isBackground) return
+        undoManager?.pushPixels(id)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, layer.fbo)
         GLES30.glViewport(0, 0, CANVAS_SIZE, CANVAS_SIZE)
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
         GLES30.glClearColor(0f, 0f, 0f, 0f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        markDirty()
         notifyHistory()
+        requestThumbnail(id)
+    }
+
+    // =====================================================================
+    // Layer commands (GL thread)
+    // =====================================================================
+
+    fun addLayer() {
+        drawPendingDabs()
+        if (layers.paintLayerCount >= MAX_LAYERS) return
+        val created = layers.createLayerAboveActive()
+        undoManager?.pushLayerAdded(created.id, layers.indexOf(created.id))
+        markDirty()
+        notifyLayers()
+        notifyHistory()
+    }
+
+    fun deleteLayer(id: Int) {
+        val layer = layers.findById(id) ?: return
+        if (layer.isBackground) return
+        drawPendingDabs()
+        undoManager?.pushLayerDeleted(id, layers.indexOf(id))
+        layers.removeLayer(id)
+        markDirty()
+        notifyLayers()
+        notifyHistory()
+    }
+
+    fun duplicateLayer(id: Int) {
+        val source = layers.findById(id) ?: return
+        if (source.isBackground) return
+        drawPendingDabs()
+        if (layers.paintLayerCount >= MAX_LAYERS) return
+        val copy = layers.duplicateLayer(id) ?: return
+        blitTexture(source.texture, copy.fbo)
+        layers.setActive(copy.id)
+        undoManager?.pushLayerAdded(copy.id, layers.indexOf(copy.id))
+        markDirty()
+        notifyLayers()
+        notifyHistory()
+        requestThumbnail(copy.id)
+    }
+
+    fun moveLayer(id: Int, delta: Int) {
+        if (layers.moveLayer(id, delta)) {
+            markDirty()
+            notifyLayers()
+        }
+    }
+
+    fun setActiveLayer(id: Int) {
+        if (layers.setActive(id)) notifyLayers()
+    }
+
+    fun setLayerOpacity(id: Int, opacity: Float) {
+        val layer = layers.findById(id) ?: return
+        layer.opacity = opacity.coerceIn(0f, 1f)
+        markDirty()
+        notifyLayers()
+    }
+
+    fun setLayerBlendMode(id: Int, mode: BlendMode) {
+        val layer = layers.findById(id) ?: return
+        layer.blendMode = mode
+        markDirty()
+        notifyLayers()
+    }
+
+    fun setLayerVisible(id: Int, visible: Boolean) {
+        val layer = layers.findById(id) ?: return
+        layer.isVisible = visible
+        markDirty()
+        notifyLayers()
+    }
+
+    fun setLayerAlphaLock(id: Int, lock: Boolean) {
+        val layer = layers.findById(id) ?: return
+        layer.alphaLock = lock
+        notifyLayers()
+    }
+
+    fun setLayerClipped(id: Int, clipped: Boolean) {
+        val layer = layers.findById(id) ?: return
+        layer.isClipped = clipped
+        markDirty()
+        notifyLayers()
+    }
+
+    fun setBackgroundColor(color: Int) {
+        val bg = layers.findById(LayerManager.BACKGROUND_ID) ?: return
+        bg.color = color
+        markDirty()
+        notifyLayers()
+    }
+
+    fun setBackgroundVisible(visible: Boolean) {
+        val bg = layers.findById(LayerManager.BACKGROUND_ID) ?: return
+        bg.isVisible = visible
+        markDirty()
+        notifyLayers()
+    }
+
+    /** Renders a fresh thumbnail of one layer and hands the bitmap to [onThumbnail]. */
+    fun requestThumbnail(layerId: Int) {
+        val layer = layers.findById(layerId) ?: return
+        if (layer.isBackground || thumbFbo == 0 || quadProgram == 0) return
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, thumbFbo)
+        GLES30.glViewport(0, 0, THUMB_SIZE, THUMB_SIZE)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        GLES30.glUseProgram(quadProgram)
+        GLES30.glUniformMatrix4fv(uQuadMatrix, 1, false, unitToNdc, 0)
+        GLES30.glUniform2f(uQuadSize, 1f, 1f)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, layer.texture)
+        GLES30.glUniform1i(uQuadSampler, 0)
+        drawUnitQuad()
+
+        thumbScratch.clear()
+        GLES30.glReadPixels(
+            0, 0, THUMB_SIZE, THUMB_SIZE,
+            GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, thumbScratch
+        )
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+
+        val pixels = IntArray(THUMB_SIZE * THUMB_SIZE)
+        for (i in pixels.indices) {
+            val o = i * 4
+            val r = thumbScratch.get(o).toInt() and 0xFF
+            val g = thumbScratch.get(o + 1).toInt() and 0xFF
+            val b = thumbScratch.get(o + 2).toInt() and 0xFF
+            val a = thumbScratch.get(o + 3).toInt() and 0xFF
+            pixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+        }
+        val bitmap = Bitmap.createBitmap(THUMB_SIZE, THUMB_SIZE, Bitmap.Config.ARGB_8888)
+        bitmap.setPixels(pixels, 0, THUMB_SIZE, 0, 0, THUMB_SIZE, THUMB_SIZE)
+        onThumbnail?.invoke(layerId, bitmap)
     }
 
     /** Deletes every GL object this renderer owns. */
@@ -325,13 +609,16 @@ void main() {
             mgr.release()
             undoManager = null
         }
-        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, brushTexProgram)) {
+        layers.release()
+
+        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, brushTexProgram, blendProgram)) {
             if (p != 0) GLES30.glDeleteProgram(p)
         }
         brushProgram = 0
         quadProgram = 0
         checkerProgram = 0
         brushTexProgram = 0
+        blendProgram = 0
 
         val buffers = intArrayOf(quadVbo, brushQuadVbo, instanceVbo)
         for (b in buffers) {
@@ -341,24 +628,39 @@ void main() {
         brushQuadVbo = 0
         instanceVbo = 0
 
-        if (brushTex != 0) {
-            GLES30.glDeleteTextures(1, intArrayOf(brushTex), 0)
-            brushTex = 0
+        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex)
+        for (t in textures) {
+            if (t != 0) GLES30.glDeleteTextures(1, intArrayOf(t), 0)
         }
-        if (canvasTex != 0) {
-            GLES30.glDeleteTextures(1, intArrayOf(canvasTex), 0)
-            canvasTex = 0
+        brushTex = 0
+        compTexA = 0
+        compTexB = 0
+        thumbTex = 0
+        compositeTex = 0
+
+        val fbos = intArrayOf(compFboA, compFboB, thumbFbo)
+        for (f in fbos) {
+            if (f != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(f), 0)
         }
-        if (canvasFbo != 0) {
-            GLES30.glDeleteFramebuffers(1, intArrayOf(canvasFbo), 0)
-            canvasFbo = 0
-        }
+        compFboA = 0
+        compFboB = 0
+        thumbFbo = 0
+
         pendingCount = 0
+        compositeDirty = true
+    }
+
+    private fun markDirty() {
+        compositeDirty = true
     }
 
     private fun notifyHistory() {
         val mgr = undoManager
         onHistoryChanged?.invoke(mgr?.canUndo ?: false, mgr?.canRedo ?: false)
+    }
+
+    private fun notifyLayers() {
+        onLayersChanged?.invoke(layers.snapshot())
     }
 
     // =====================================================================
@@ -370,6 +672,7 @@ void main() {
         quadProgram = linkProgram(QUAD_VERTEX_SHADER, QUAD_FRAGMENT_SHADER)
         checkerProgram = linkProgram(QUAD_VERTEX_SHADER, CHECKER_FRAGMENT_SHADER)
         brushTexProgram = linkProgram(QUAD_VERTEX_SHADER, BRUSH_TEX_FRAGMENT_SHADER)
+        blendProgram = linkProgram(QUAD_VERTEX_SHADER, BLEND_FRAGMENT_SHADER)
 
         if (brushProgram != 0) {
             uBrushViewProj = GLES30.glGetUniformLocation(brushProgram, "uViewProj")
@@ -390,6 +693,16 @@ void main() {
         if (brushTexProgram != 0) {
             uGenMatrix = GLES30.glGetUniformLocation(brushTexProgram, "uMatrix")
             uGenSize = GLES30.glGetUniformLocation(brushTexProgram, "uSize")
+        }
+        if (blendProgram != 0) {
+            uBlendMatrix = GLES30.glGetUniformLocation(blendProgram, "uMatrix")
+            uBlendSize = GLES30.glGetUniformLocation(blendProgram, "uSize")
+            uBlendSrc = GLES30.glGetUniformLocation(blendProgram, "uSrc")
+            uBlendDst = GLES30.glGetUniformLocation(blendProgram, "uDst")
+            uBlendMask = GLES30.glGetUniformLocation(blendProgram, "uMask")
+            uBlendMode = GLES30.glGetUniformLocation(blendProgram, "uMode")
+            uBlendOpacity = GLES30.glGetUniformLocation(blendProgram, "uOpacity")
+            uBlendClip = GLES30.glGetUniformLocation(blendProgram, "uUseClip")
         }
     }
 
@@ -476,6 +789,76 @@ void main() {
         return shader
     }
 
+    /** Creates an RGBA8 texture + FBO pair of canvas size. */
+    private fun createTarget(): IntArray {
+        val ids = IntArray(1)
+        GLES30.glGenTextures(1, ids, 0)
+        val texture = ids[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, CANVAS_SIZE, CANVAS_SIZE, 0,
+            GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null
+        )
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+
+        GLES30.glGenFramebuffers(1, ids, 0)
+        val fbo = ids[0]
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
+        GLES30.glFramebufferTexture2D(
+            GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+            GLES30.GL_TEXTURE_2D, texture, 0
+        )
+        val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+        if (status != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            Log.e(TAG, "Composite FBO not complete: 0x" + Integer.toHexString(status))
+        }
+        return intArrayOf(fbo, texture)
+    }
+
+    /** Ping-pong targets for the layer compositor. */
+    private fun createCompositeTargets() {
+        val a = createTarget()
+        compFboA = a[0]
+        compTexA = a[1]
+        val b = createTarget()
+        compFboB = b[0]
+        compTexB = b[1]
+        compositeTex = compTexA
+        compositeDirty = true
+    }
+
+    /** Small FBO used to render layer thumbnails for the layers panel. */
+    private fun createThumbnailTarget() {
+        val ids = IntArray(1)
+        GLES30.glGenTextures(1, ids, 0)
+        thumbTex = ids[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, thumbTex)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, THUMB_SIZE, THUMB_SIZE, 0,
+            GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null
+        )
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+
+        GLES30.glGenFramebuffers(1, ids, 0)
+        thumbFbo = ids[0]
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, thumbFbo)
+        GLES30.glFramebufferTexture2D(
+            GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+            GLES30.GL_TEXTURE_2D, thumbTex, 0
+        )
+        val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+        if (status != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            Log.e(TAG, "Thumbnail FBO not complete: 0x" + Integer.toHexString(status))
+        }
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+    }
+
     /**
      * Draws the procedural brush stamp into a 256x256 texture:
      *  R = soft airbrush falloff, G = subtle grain.
@@ -520,68 +903,46 @@ void main() {
         GLES30.glDeleteFramebuffers(1, fboIds, 0)
     }
 
-    /** Creates the 2048x2048 canvas texture + FBO and clears it to transparent. */
-    private fun createCanvas() {
-        val ids = IntArray(1)
-        GLES30.glGenTextures(1, ids, 0)
-        canvasTex = ids[0]
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, canvasTex)
-        GLES30.glTexImage2D(
-            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, CANVAS_SIZE, CANVAS_SIZE, 0,
-            GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null
-        )
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
-
-        GLES30.glGenFramebuffers(1, ids, 0)
-        canvasFbo = ids[0]
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, canvasFbo)
-        GLES30.glFramebufferTexture2D(
-            GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
-            GLES30.GL_TEXTURE_2D, canvasTex, 0
-        )
-
-        val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
-        if (status != GLES30.GL_FRAMEBUFFER_COMPLETE) {
-            Log.e(TAG, "Canvas FBO not complete: 0x" + Integer.toHexString(status))
-        }
-
-        GLES30.glViewport(0, 0, CANVAS_SIZE, CANVAS_SIZE)
-        GLES30.glClearColor(0f, 0f, 0f, 0f)
-        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-    }
-
     // =====================================================================
-    // Brush rendering (into the canvas FBO)
+    // Brush rendering (into the active layer's FBO)
     // =====================================================================
 
     private fun drawPendingDabs() {
         if (pendingCount == 0) return
-        if (brushProgram == 0 || canvasFbo == 0) {
+        val layer = layers.activeLayer
+        if (brushProgram == 0 || layer == null || layer.isBackground) {
             pendingCount = 0
             return
         }
 
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, canvasFbo)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, layer.fbo)
         GLES30.glViewport(0, 0, CANVAS_SIZE, CANVAS_SIZE)
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
         GLES30.glEnable(GLES30.GL_BLEND)
 
-        if (strokeEraser) {
-            // Destination-out: dst = dst * (1 - src.a)
-            GLES30.glBlendFuncSeparate(
-                GLES30.GL_ZERO, GLES30.GL_ONE_MINUS_SRC_ALPHA,
-                GLES30.GL_ZERO, GLES30.GL_ONE_MINUS_SRC_ALPHA
-            )
-        } else {
-            // Premultiplied source-over: dst = src + dst * (1 - src.a)
-            GLES30.glBlendFuncSeparate(
-                GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA,
-                GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA
-            )
+        when {
+            strokeEraser -> {
+                // Destination-out: dst = dst * (1 - src.a)
+                GLES30.glBlendFuncSeparate(
+                    GLES30.GL_ZERO, GLES30.GL_ONE_MINUS_SRC_ALPHA,
+                    GLES30.GL_ZERO, GLES30.GL_ONE_MINUS_SRC_ALPHA
+                )
+            }
+            strokeAlphaLock -> {
+                // Alpha lock: the destination alpha caps the paint and never changes.
+                // rgb = src.rgb * dst.a + dst.rgb * (1 - src.a), alpha = dst.a
+                GLES30.glBlendFuncSeparate(
+                    GLES30.GL_DST_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA,
+                    GLES30.GL_ZERO, GLES30.GL_ONE
+                )
+            }
+            else -> {
+                // Premultiplied source-over: dst = src + dst * (1 - src.a)
+                GLES30.glBlendFuncSeparate(
+                    GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA,
+                    GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA
+                )
+            }
         }
 
         val color = brush.color
@@ -643,6 +1004,98 @@ void main() {
         GLES30.glDisableVertexAttribArray(0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         pendingCount = 0
+        compositeDirty = true
+    }
+
+    // =====================================================================
+    // Layer compositor (ping-pong, bottom to top)
+    // =====================================================================
+
+    private fun compositeLayers() {
+        if (blendProgram == 0 || compFboA == 0) return
+
+        // Start from the background colour (or transparent when it is hidden).
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, compFboA)
+        GLES30.glViewport(0, 0, CANVAS_SIZE, CANVAS_SIZE)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        val bg = layers.findById(LayerManager.BACKGROUND_ID)
+        if (bg != null && bg.isVisible) {
+            val c = bg.color
+            GLES30.glClearColor(
+                Color.red(c) / 255f,
+                Color.green(c) / 255f,
+                Color.blue(c) / 255f,
+                1f
+            )
+        } else {
+            GLES30.glClearColor(0f, 0f, 0f, 0f)
+        }
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+
+        var dstFbo = compFboA
+        var dstTex = compTexA
+        var srcFbo = compFboB
+        var srcTex = compTexB
+
+        GLES30.glUseProgram(blendProgram)
+        GLES30.glUniformMatrix4fv(uBlendMatrix, 1, false, unitToNdc, 0)
+        GLES30.glUniform2f(uBlendSize, 1f, 1f)
+        GLES30.glUniform1i(uBlendSrc, 0)
+        GLES30.glUniform1i(uBlendDst, 1)
+        GLES30.glUniform1i(uBlendMask, 2)
+
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, quadVbo)
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glVertexAttribDivisor(0, 0)
+        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 0, 0)
+
+        var clipBase = 0
+        val count = layers.count
+        for (i in 0 until count) {
+            val layer = layers.get(i)
+            if (layer.isBackground) continue
+            if (!layer.isVisible) {
+                // A hidden layer also hides everything clipped to it.
+                clipBase = 0
+                continue
+            }
+            if (layer.isClipped && clipBase == 0) continue
+
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, srcFbo)
+            GLES30.glViewport(0, 0, CANVAS_SIZE, CANVAS_SIZE)
+            GLES30.glDisable(GLES30.GL_BLEND)
+
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, layer.texture)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, dstTex)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+            GLES30.glBindTexture(
+                GLES30.GL_TEXTURE_2D,
+                if (layer.isClipped) clipBase else layer.texture
+            )
+
+            GLES30.glUniform1i(uBlendMode, layer.blendMode.id)
+            GLES30.glUniform1f(uBlendOpacity, layer.opacity)
+            GLES30.glUniform1i(uBlendClip, if (layer.isClipped) 1 else 0)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 6)
+
+            // Ping-pong: the buffer just written becomes the new destination.
+            val swapFbo = dstFbo
+            dstFbo = srcFbo
+            srcFbo = swapFbo
+            val swapTex = dstTex
+            dstTex = srcTex
+            srcTex = swapTex
+
+            if (!layer.isClipped) clipBase = layer.texture
+        }
+
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glDisableVertexAttribArray(0)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        compositeTex = dstTex
     }
 
     // =====================================================================
@@ -667,8 +1120,8 @@ void main() {
             drawUnitQuad()
         }
 
-        // The canvas itself, premultiplied source-over.
-        if (quadProgram != 0 && canvasTex != 0) {
+        // The composited stack, premultiplied source-over.
+        if (quadProgram != 0 && compositeTex != 0) {
             GLES30.glEnable(GLES30.GL_BLEND)
             GLES30.glBlendFuncSeparate(
                 GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA,
@@ -678,11 +1131,28 @@ void main() {
             GLES30.glUniformMatrix4fv(uQuadMatrix, 1, false, viewMatrix, 0)
             GLES30.glUniform2f(uQuadSize, CANVAS_SIZE.toFloat(), CANVAS_SIZE.toFloat())
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, canvasTex)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, compositeTex)
             GLES30.glUniform1i(uQuadSampler, 0)
             drawUnitQuad()
             GLES30.glDisable(GLES30.GL_BLEND)
         }
+    }
+
+    /** Copies [texture] into the FBO [targetFbo] at canvas size (used by Duplicate). */
+    private fun blitTexture(texture: Int, targetFbo: Int) {
+        if (quadProgram == 0) return
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, targetFbo)
+        GLES30.glViewport(0, 0, CANVAS_SIZE, CANVAS_SIZE)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        GLES30.glUseProgram(quadProgram)
+        GLES30.glUniformMatrix4fv(uQuadMatrix, 1, false, unitToNdc, 0)
+        GLES30.glUniform2f(uQuadSize, 1f, 1f)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture)
+        GLES30.glUniform1i(uQuadSampler, 0)
+        drawUnitQuad()
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
     }
 
     /** Draws the [0,1]^2 unit quad with whatever program is bound (attribute 0). */

@@ -8,16 +8,22 @@ import android.os.Bundle
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.CheckBox
+import android.widget.ListView
 import android.widget.SeekBar
+import android.widget.Spinner
 import android.widget.TextView
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
 /**
  * ProBrush Studio — a Procreate-style painting surface.
  *
  * The activity only wires the HUD to the GL surface: brush size / opacity sliders on
- * the left, Undo / Redo / Clear / Eraser / Color on the top bar, and a live brush-size
- * preview circle while the size slider is dragged.
+ * the left, Undo / Redo / Clear / Eraser / Color on the top bar, a live brush-size
+ * preview circle, and the slide-over layers drawer on the right.
  */
 class MainActivity : Activity() {
 
@@ -29,9 +35,15 @@ class MainActivity : Activity() {
     private lateinit var clearButton: TextView
     private lateinit var eraserButton: TextView
     private lateinit var colorButton: TextView
+    private lateinit var layersButton: TextView
 
     private lateinit var sizeSeek: SeekBar
     private lateinit var opacitySeek: SeekBar
+
+    private lateinit var layersDrawer: View
+    private lateinit var layerList: ListView
+    private lateinit var addLayerButton: TextView
+    private lateinit var layerAdapter: LayerAdapter
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,10 +58,16 @@ class MainActivity : Activity() {
         clearButton = findViewById(R.id.clearButton)
         eraserButton = findViewById(R.id.eraserButton)
         colorButton = findViewById(R.id.colorButton)
+        layersButton = findViewById(R.id.layersButton)
 
         sizeSeek = findViewById(R.id.sizeSeek)
         opacitySeek = findViewById(R.id.opacitySeek)
 
+        layersDrawer = findViewById(R.id.layersDrawer)
+        layerList = findViewById(R.id.layerList)
+        addLayerButton = findViewById(R.id.addLayerButton)
+
+        wireLayers()
         wireButtons()
         wireSliders()
         setHistoryState(false, false)
@@ -91,7 +109,14 @@ class MainActivity : Activity() {
             eraserButton.isSelected = next
         }
 
-        colorButton.setOnClickListener { showColorDialog() }
+        colorButton.setOnClickListener {
+            showColorPickerDialog(
+                R.string.dialog_color_title,
+                canvasView.brush.color
+            ) { picked -> canvasView.brush.color = picked }
+        }
+
+        layersButton.setOnClickListener { toggleDrawer() }
 
         canvasView.onHistoryChanged = { canUndo, canRedo -> setHistoryState(canUndo, canRedo) }
     }
@@ -146,17 +171,128 @@ class MainActivity : Activity() {
     }
 
     // =====================================================================
+    // Layers drawer
+    // =====================================================================
+
+    private fun wireLayers() {
+        layerAdapter = LayerAdapter(this)
+        layerList.adapter = layerAdapter
+
+        layerAdapter.onRowClick = { info ->
+            if (info.isBackground) {
+                showBackgroundColorDialog(info)
+            } else {
+                canvasView.setActiveLayer(info.id)
+                showLayerOptions(info)
+            }
+        }
+        layerAdapter.onVisibilityChanged = { info, visible ->
+            if (info.isBackground) canvasView.setBackgroundVisible(visible)
+            else canvasView.setLayerVisible(info.id, visible)
+        }
+
+        addLayerButton.setOnClickListener { canvasView.addLayer() }
+
+        canvasView.onLayersChanged = { list -> layerAdapter.submit(list) }
+        canvasView.onThumbnail = { layerId, bitmap -> layerAdapter.setThumbnail(layerId, bitmap) }
+    }
+
+    private fun toggleDrawer() {
+        val show = layersDrawer.visibility != View.VISIBLE
+        layersDrawer.visibility = if (show) View.VISIBLE else View.GONE
+        layersButton.isSelected = show
+    }
+
+    /** Quick options for one paint layer. */
+    private fun showLayerOptions(info: LayerInfo) {
+        val content = layoutInflater.inflate(R.layout.dialog_layer_options, null)
+        val nameText = content.findViewById<TextView>(R.id.layerOptionsName)
+        val opacitySeek = content.findViewById<SeekBar>(R.id.layerOpacitySeek)
+        val blendSpinner = content.findViewById<Spinner>(R.id.layerBlendSpinner)
+        val alphaLockCheck = content.findViewById<CheckBox>(R.id.alphaLockCheck)
+        val clippingCheck = content.findViewById<CheckBox>(R.id.clippingCheck)
+        val moveUp = content.findViewById<TextView>(R.id.layerMoveUpButton)
+        val moveDown = content.findViewById<TextView>(R.id.layerMoveDownButton)
+        val clear = content.findViewById<TextView>(R.id.layerClearButton)
+        val duplicate = content.findViewById<TextView>(R.id.layerDuplicateButton)
+        val delete = content.findViewById<TextView>(R.id.layerDeleteButton)
+
+        val layerId = info.id
+        nameText.text = info.name
+
+        opacitySeek.progress = (info.opacity * 100f).roundToInt().coerceIn(0, 100)
+        opacitySeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                canvasView.setLayerOpacity(layerId, progress / 100f)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+
+        val modes = BlendMode.values()
+        val labels = modes.map { it.label }
+        val spinnerAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
+        spinnerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        blendSpinner.adapter = spinnerAdapter
+        blendSpinner.setSelection(info.blendMode.id.coerceIn(0, modes.size - 1))
+        blendSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(
+                parent: AdapterView<*>?, view: View?, position: Int, id: Long
+            ) {
+                canvasView.setLayerBlendMode(layerId, modes[position])
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+
+        alphaLockCheck.isChecked = info.alphaLock
+        alphaLockCheck.setOnCheckedChangeListener { _, checked ->
+            canvasView.setLayerAlphaLock(layerId, checked)
+        }
+
+        clippingCheck.isChecked = info.isClipped
+        clippingCheck.setOnCheckedChangeListener { _, checked ->
+            canvasView.setLayerClipped(layerId, checked)
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.layer_options_title)
+            .setView(content)
+            .setPositiveButton(R.string.dialog_close, null)
+            .show()
+
+        moveUp.setOnClickListener { canvasView.moveLayerUp(layerId) }
+        moveDown.setOnClickListener { canvasView.moveLayerDown(layerId) }
+        clear.setOnClickListener { canvasView.clearLayer(layerId) }
+        duplicate.setOnClickListener {
+            canvasView.duplicateLayer(layerId)
+            dialog.dismiss()
+        }
+        delete.setOnClickListener {
+            canvasView.deleteLayer(layerId)
+            dialog.dismiss()
+        }
+    }
+
+    private fun showBackgroundColorDialog(info: LayerInfo) {
+        showColorPickerDialog(R.string.dialog_background_title, info.color) { picked ->
+            canvasView.setBackgroundColor(picked)
+        }
+    }
+
+    // =====================================================================
     // Colour picker
     // =====================================================================
 
-    private fun showColorDialog() {
+    private fun showColorPickerDialog(titleRes: Int, initialColor: Int, onPicked: (Int) -> Unit) {
         val content = layoutInflater.inflate(R.layout.dialog_color_picker, null)
         val wheel = content.findViewById<ColorWheelView>(R.id.colorWheel)
         val brightnessSeek = content.findViewById<SeekBar>(R.id.brightnessSeek)
         val swatch = content.findViewById<View>(R.id.colorSwatch)
 
         val hsv = FloatArray(3)
-        Color.colorToHSV(canvasView.brush.color, hsv)
+        Color.colorToHSV(initialColor, hsv)
         wheel.setHueSat(hsv[0], hsv[1])
         wheel.brightness = hsv[2]
         brightnessSeek.progress = (hsv[2] * 100f).toInt().coerceIn(0, 100)
@@ -174,11 +310,9 @@ class MainActivity : Activity() {
         })
 
         AlertDialog.Builder(this)
-            .setTitle(R.string.dialog_color_title)
+            .setTitle(titleRes)
             .setView(content)
-            .setPositiveButton(R.string.dialog_ok) { _, _ ->
-                canvasView.brush.color = wheel.color()
-            }
+            .setPositiveButton(R.string.dialog_ok) { _, _ -> onPicked(wheel.color()) }
             .setNegativeButton(R.string.dialog_cancel, null)
             .show()
     }

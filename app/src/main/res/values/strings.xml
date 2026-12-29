@@ -6,9 +6,32 @@
     <string name="action_clear">Clear</string>
     <string name="action_eraser">Eraser</string>
     <string name="action_color">Color</string>
+    <string name="action_layers">Layers</string>
     <string name="label_size">SIZE</string>
     <string name="label_opacity">OPACITY</string>
+    <string name="label_layers">LAYERS</string>
     <string name="dialog_color_title">Brush color</string>
+    <string name="dialog_background_title">Background color</string>
     <string name="dialog_ok">OK</string>
     <string name="dialog_cancel">Cancel</string>
+    <string name="dialog_close">Close</string>
+
+    <string name="layer_add">+</string>
+    <string name="layer_hint">Tap a layer to edit it. + adds a layer above the active one.</string>
+    <string name="layer_thumbnail">Layer thumbnail</string>
+    <string name="layer_visibility">Layer visibility</string>
+    <string name="layer_options_title">Layer options</string>
+    <string name="label_layer_opacity">OPACITY</string>
+    <string name="label_blend_mode">BLEND MODE</string>
+    <string name="layer_alpha_lock">Alpha Lock</string>
+    <string name="layer_clipping">Clipping Mask</string>
+    <string name="layer_move_up">Move Up</string>
+    <string name="layer_move_down">Move Down</string>
+    <string name="layer_clear">Clear</string>
+    <string name="layer_duplicate">Duplicate</string>
+    <string name="layer_delete">Delete</string>
+    <string name="layer_background">Background</string>
+    <string name="layer_hidden">hidden</string>
+    <string name="layer_clipped_tag">clipped</string>
+    <string name="layer_locked_tag">locked</string>
 </resources>
