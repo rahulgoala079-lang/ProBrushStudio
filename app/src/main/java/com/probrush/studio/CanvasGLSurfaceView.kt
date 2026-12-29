@@ -342,7 +342,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         }
     }
 
-    fun setBackgroundColor(color: Int) {
+    fun setCanvasBackgroundColor(color: Int) {
         queueEvent {
             renderer.setBackgroundColor(color)
             requestRender()

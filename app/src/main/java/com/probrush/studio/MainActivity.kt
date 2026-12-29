@@ -277,7 +277,7 @@ class MainActivity : Activity() {
 
     private fun showBackgroundColorDialog(info: LayerInfo) {
         showColorPickerDialog(R.string.dialog_background_title, info.color) { picked ->
-            canvasView.setBackgroundColor(picked)
+            canvasView.setCanvasBackgroundColor(picked)
         }
     }
 
