@@ -26,21 +26,40 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 
 | File | Role |
 |---|---|
-| `MainActivity.kt` | HUD wiring, immersive dark UI, HSV colour dialog, live size preview |
-| `activity_main.xml` | Top bar (Undo / Redo / Clear / Eraser / Color) + left sidebar sliders |
-| `CanvasGLSurfaceView.kt` | GL surface, `Camera2D`, touch + gesture handling, inverse-matrix unprojection |
-| `CanvasRenderer.kt` | GLES 3.0 setup, canvas FBO, shaders, instanced dab rendering, screen pass |
+| `MainActivity.kt` | HUD wiring, immersive dark UI, colour dialogs, live size preview, layers drawer wiring |
+| `activity_main.xml` | Top bar (Undo / Redo / Clear / Eraser / Color), Layers button, sidebar sliders, layers drawer |
+| `CanvasGLSurfaceView.kt` | GL surface, `Camera2D`, touch + gesture handling, inverse-matrix unprojection, layer commands |
+| `CanvasRenderer.kt` | GLES 3.0 setup, per-layer FBOs, ping-pong blend compositor, instanced dab rendering, screen pass |
+| `LayerManager.kt` | `PaintLayer`, `BlendMode`, the layer stack, background layer, add / delete / duplicate / reorder |
+| `LayerAdapter.kt` | Layers drawer list adapter (thumbnail, name, visibility checkbox) |
 | `StrokeInterpolator.kt` | `BrushSettings`, Catmull-Rom spline, spacing walker, dab instance builder |
-| `UndoManager.kt` | GPU texture snapshot undo/redo stack |
+| `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay that draws the live brush-size circle |
 | `ColorWheelView.kt` | HSV wheel (hue around the rim, saturation from the centre) |
 
 ## How the engine works
 
-### Canvas
-A 2048×2048 `RGBA8` texture attached to an FBO. It starts fully transparent and is
-shown over a checkerboard, so erasing really erases (Procreate behaviour).
-Every fragment written to it is premultiplied.
+### Layers and canvas
+The stack is a `LayerManager` list: a non-destructive **Background** layer (solid
+colour, visibility toggle + colour picker) at the bottom, then up to 16 paint layers.
+Each paint layer owns a 2048×2048 `RGBA8` texture + FBO; layers start transparent and
+the background colour is composited underneath, so erasing really erases.
+
+### GPU compositor
+`CanvasRenderer.compositeLayers()` walks the stack bottom to top with two 2048×2048
+ping-pong FBOs. Every pass reads the accumulated result (`uDst`) and the layer texture
+(`uSrc`) and writes the blended result into the other FBO with the blend shader:
+
+* Normal, Multiply, Screen, Overlay, Add (Linear Dodge) and Color Dodge, computed in
+  un-premultiplied colour and re-composited with the W3C source-over formula
+* each layer's `opacity` scales the source alpha
+* a layer with **Clipping Mask** (`isClipped`) is limited to the alpha of the layer
+  below (`uMask`, `uUseClip`); a hidden layer also hides everything clipped to it
+* **Alpha Lock** keeps a layer's existing alpha while painting: the dab pass uses
+  `glBlendFuncSeparate(GL_DST_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE)`, so the
+  destination alpha caps the paint and never changes
+
+The final composite texture is what the screen pass samples.
 
 ### Strokes
 `CanvasGLSurfaceView` reads `MotionEvent` samples — including
@@ -86,10 +105,21 @@ touch points are unprojected with `Matrix.invertM` of that matrix.
 * a single tap drops one dab
 
 ### Undo / redo
-`UndoManager` keeps a stack of GPU textures. `pushUndoSnapshot` copies the canvas
-framebuffer into a snapshot texture with `glCopyTexSubImage2D` (no CPU readback),
-`undo`/`redo` blit a snapshot back with a full-screen quad. One snapshot is 16 MB
-at 2048², so the number of live snapshots is capped (default 6).
+`UndoManager` is layer-aware. Each history entry is one of: a pixel change on one
+layer (stroke or clear), a layer add, or a layer delete. Snapshots are GPU textures
+of the affected layer captured with `glCopyTexSubImage2D` (no CPU readback) and
+restored with a full-screen blit; deleting a layer also stores its name, opacity,
+blend mode, alpha lock and clip flag so undo recreates it exactly. One snapshot is
+16 MB at 2048², so the number of live snapshots across both stacks is capped
+(default 8, oldest dropped first).
+
+### Layers drawer
+The **Layers** button (top-right) toggles a translucent drawer on the right: a `+`
+button adds a layer above the active one, and every row shows the live thumbnail
+(refreshed when a stroke ends), the name, the blend mode / opacity line and the
+visibility checkbox. Tapping a row selects the layer and opens its quick options:
+opacity slider, blend mode spinner, Alpha Lock, Clipping Mask, Clear, Duplicate,
+Delete and Move Up / Move Down. Tapping the Background row opens its colour picker.
 
 ### Threading
 Touch handling, the camera and the HUD live on the UI thread. Everything that
