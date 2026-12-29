@@ -34,8 +34,45 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `LayerAdapter.kt` | Layers drawer list adapter (thumbnail, name, visibility checkbox) |
 | `StrokeInterpolator.kt` | `BrushSettings`, Catmull-Rom spline, spacing walker, dab instance builder |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
-| `BrushPreviewView.kt` | Overlay that draws the live brush-size circle |
-| `ColorWheelView.kt` | HSV wheel (hue around the rim, saturation from the centre) |
+| `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
+| `ProSlider.kt` | Vertical Procreate slider (tapered thumb) for size and opacity |
+| `ColorDiscView.kt` | 28dp circular active-colour disc with the 1.5dp white ring |
+| `ColorPickerView.kt` | Hue ring + saturation/brightness disc for the colour popover |
+| `LoupeView.kt` | Eyedropper loupe (top half = new colour, bottom half = previous) |
+
+## UI (Procreate-style)
+
+* **Top toolbar** — edge-to-edge 44dp translucent obsidian bar (`#E61C1C1E`) that never
+  overlaps: it sits in a `HorizontalScrollView` with `fillViewport`, so the left and
+  right groups spread apart on wide screens and scroll on very narrow ones. 22dp vector
+  icons (`res/drawable/ic_*.xml`) with `CLOCK_TICK` haptics: left — Canvas actions
+  (Clear / Export PNG / Reset View), Adjustments, Selection, Undo, Redo; right — Brush
+  library (active), Smudge, Eraser, Layers and the 28dp colour disc.
+* **Left capsule** — 38dp translucent pill (`#CC1E1E20`, 1dp `#2C2C2E` border) with the
+  size slider, a 28dp eyedropper square and the opacity slider. Dragging the size
+  slider shows a translucent ring at the screen centre (the real on-screen diameter)
+  with a `24% · 31 px` pill; the opacity slider shows its percentage.
+* **Eyedropper** — tap the square, then touch the canvas: a loupe follows the finger
+  and the renderer reads the composited pixel (`glReadPixels` on the composite FBO,
+  un-premultiplied); lifting the finger applies the colour to the brush and the disc.
+* **Colour popover** — anchored below the colour disc: hue ring + saturation/brightness
+  disc, live `#RRGGBB · RGB` readout and two rows of swatches (recent + saved).
+* **Auto-hiding HUD** — a stroke fades the toolbar and capsule out (150 ms) and fades
+  them back in on finger lift (200 ms).
+* **Gestures** — two-finger tap = undo, three-finger tap = redo (with a haptic tick and
+  a fleeting "Undo" / "Redo" pill); a quick pinch-in springs the canvas back to fit
+  (`OvershootInterpolator`).
+* **Workspace** — matte charcoal `#121214`, a white default background layer and a
+  soft drop shadow drawn around the canvas so the artwork floats.
+
+## Signing (same key on every build)
+
+`app/keystore/probrush.jks` (PKCS12, alias `probrushkey`, store/key password
+`android123`, `CN=ProBrushStudio, OU=Dev, O=ProBrush, L=City, S=State, C=IN`) is
+committed and wired into `signingConfigs` for both `debug` and `release`, so every
+APK from GitHub Actions is signed with the same certificate
+(SHA-256 `59:64:10:C3:…:B7:36`) and installs over the previous build without
+uninstalling. The workflow prints that fingerprint before building.
 
 ## How the engine works
 
