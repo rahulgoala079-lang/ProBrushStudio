@@ -7,6 +7,15 @@
     <string name="action_eraser">Eraser</string>
     <string name="action_color">Color</string>
     <string name="action_layers">Layers</string>
+    <string name="action_canvas_actions">Canvas actions</string>
+    <string name="action_adjustments">Adjustments</string>
+    <string name="action_selection">Selection</string>
+    <string name="action_brush_library">Brush library</string>
+    <string name="action_smudge">Smudge</string>
+    <string name="action_eyedropper">Eyedropper</string>
+    <string name="action_export_png">Export PNG</string>
+    <string name="action_reset_view">Reset View</string>
+
     <string name="label_size">SIZE</string>
     <string name="label_opacity">OPACITY</string>
     <string name="label_layers">LAYERS</string>
@@ -15,6 +24,17 @@
     <string name="dialog_ok">OK</string>
     <string name="dialog_cancel">Cancel</string>
     <string name="dialog_close">Close</string>
+
+    <string name="color_recent">RECENT</string>
+    <string name="color_saved">SAVED</string>
+
+    <string name="adjustments_placeholder">Adjustments — Hue / Saturation / Blur coming soon.</string>
+    <string name="selection_placeholder">Selection — freehand, rectangle and ellipse are coming soon.</string>
+    <string name="smudge_placeholder">Smudge — coming soon.</string>
+    <string name="brush_library_title">Brush library</string>
+    <string name="brush_library_text">Pro Brush · soft airbrush with grain\nSize, opacity and flow are live in the left capsule.</string>
+    <string name="export_done">Saved to %1$s</string>
+    <string name="export_failed">Export failed: %1$s</string>
 
     <string name="layer_add">+</string>
     <string name="layer_hint">Tap a layer to edit it. + adds a layer above the active one.</string>

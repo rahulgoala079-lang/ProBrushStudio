@@ -46,6 +46,9 @@ class CanvasRenderer(
         /** Checkerboard cells across the canvas. */
         private const val CHECKER_CELLS = 32f
 
+        /** Soft drop-shadow margin around the canvas, in canvas pixels. */
+        private const val SHADOW_MARGIN = 60f
+
         /** Layer thumbnail edge in pixels. */
         const val THUMB_SIZE = 96
 
@@ -135,6 +138,22 @@ void main() {
     float t = mod(cell.x + cell.y, 2.0);
     vec3 col = mix(vec3(0.145, 0.145, 0.160), vec3(0.190, 0.190, 0.210), t);
     fragColor = vec4(col, 1.0);
+}
+"""
+
+        // ---- soft drop shadow behind the canvas -------------------------------
+        private const val SHADOW_FRAGMENT_SHADER = """#version 300 es
+precision mediump float;
+in vec2 vUv;
+uniform vec2 uCanvas;
+uniform float uMargin;
+out vec4 fragColor;
+void main() {
+    vec2 p = vUv * (uCanvas + 2.0 * uMargin) - uMargin;
+    vec2 d = max(max(-p, p - uCanvas), vec2(0.0));
+    float dist = length(d);
+    float a = (1.0 - smoothstep(0.0, uMargin, dist)) * 0.5;
+    fragColor = vec4(0.0, 0.0, 0.0, a);
 }
 """
 
@@ -232,6 +251,12 @@ void main() {
     /** Called on the GL thread with a freshly rendered thumbnail of a layer. */
     var onThumbnail: ((Int, Bitmap) -> Unit)? = null
 
+    /** Called on the GL thread with the colour picked by the eyedropper. */
+    var onColorPicked: ((Int) -> Unit)? = null
+
+    /** Called on the GL thread with the full-resolution composite for PNG export. */
+    var onExportReady: ((Bitmap) -> Unit)? = null
+
     /** The layer stack (created here, GL work happens on the GL thread). */
     val layers = LayerManager(CANVAS_SIZE, CANVAS_SIZE, MAX_LAYERS)
 
@@ -246,6 +271,9 @@ void main() {
     /** Whichever composite texture holds the latest bottom-to-top result. */
     private var compositeTex = 0
 
+    /** FBO that [compositeTex] is attached to (used by the eyedropper readback). */
+    private var compositeFbo = 0
+
     private var thumbFbo = 0
     private var thumbTex = 0
 
@@ -253,6 +281,7 @@ void main() {
     private var quadProgram = 0
     private var checkerProgram = 0
     private var brushTexProgram = 0
+    private var shadowProgram = 0
     private var blendProgram = 0
 
     private var uBrushViewProj = -1
@@ -267,6 +296,11 @@ void main() {
     private var uCheckerMatrix = -1
     private var uCheckerSize = -1
     private var uCheckerCells = -1
+
+    private var uShadowMatrix = -1
+    private var uShadowSize = -1
+    private var uShadowCanvas = -1
+    private var uShadowMargin = -1
 
     private var uGenMatrix = -1
     private var uGenSize = -1
@@ -300,6 +334,10 @@ void main() {
         .order(ByteOrder.nativeOrder())
         .asFloatBuffer()
 
+    private val pickScratch: ByteBuffer = ByteBuffer
+        .allocateDirect(4)
+        .order(ByteOrder.nativeOrder())
+
     private val thumbScratch: ByteBuffer = ByteBuffer
         .allocateDirect(THUMB_SIZE * THUMB_SIZE * 4)
         .order(ByteOrder.nativeOrder())
@@ -309,6 +347,8 @@ void main() {
     private val canvasOrtho = FloatArray(16)
 
     private val viewMatrix = FloatArray(16)
+
+    private val shadowMatrix = FloatArray(16)
 
     /** [0,1]^2 -> NDC. */
     private val unitToNdc = FloatArray(16)
@@ -602,6 +642,64 @@ void main() {
         onThumbnail?.invoke(layerId, bitmap)
     }
 
+    /**
+     * Eyedropper: reads the composited pixel at a canvas position and reports the
+     * un-premultiplied colour through [onColorPicked].
+     */
+    fun pickColor(canvasX: Float, canvasY: Float) {
+        if (compositeFbo == 0) return
+        val x = canvasX.toInt().coerceIn(0, CANVAS_SIZE - 1)
+        val y = canvasY.toInt().coerceIn(0, CANVAS_SIZE - 1)
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, compositeFbo)
+        pickScratch.clear()
+        GLES30.glReadPixels(x, y, 1, 1, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pickScratch)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+
+        val r = pickScratch.get(0).toInt() and 0xFF
+        val g = pickScratch.get(1).toInt() and 0xFF
+        val b = pickScratch.get(2).toInt() and 0xFF
+        val a = pickScratch.get(3).toInt() and 0xFF
+
+        val color = if (a == 0) {
+            Color.WHITE
+        } else {
+            // The composite is premultiplied: un-premultiply before showing the colour.
+            Color.rgb(
+                (r * 255 / a).coerceIn(0, 255),
+                (g * 255 / a).coerceIn(0, 255),
+                (b * 255 / a).coerceIn(0, 255)
+            )
+        }
+        onColorPicked?.invoke(color)
+    }
+
+    /** Reads the composited canvas back as a full-resolution bitmap (PNG export). */
+    fun exportBitmap() {
+        if (compositeFbo == 0) return
+        val n = CANVAS_SIZE * CANVAS_SIZE
+        val buffer = ByteBuffer.allocateDirect(n * 4).order(ByteOrder.nativeOrder())
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, compositeFbo)
+        GLES30.glReadPixels(
+            0, 0, CANVAS_SIZE, CANVAS_SIZE,
+            GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buffer
+        )
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+
+        val pixels = IntArray(n)
+        for (i in 0 until n) {
+            val o = i * 4
+            val r = buffer.get(o).toInt() and 0xFF
+            val g = buffer.get(o + 1).toInt() and 0xFF
+            val b = buffer.get(o + 2).toInt() and 0xFF
+            val a = buffer.get(o + 3).toInt() and 0xFF
+            pixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+        }
+        val bitmap = Bitmap.createBitmap(CANVAS_SIZE, CANVAS_SIZE, Bitmap.Config.ARGB_8888)
+        bitmap.setPixels(pixels, 0, CANVAS_SIZE, 0, 0, CANVAS_SIZE, CANVAS_SIZE)
+        onExportReady?.invoke(bitmap)
+    }
+
     /** Deletes every GL object this renderer owns. */
     fun releaseGl() {
         val mgr = undoManager
@@ -611,7 +709,7 @@ void main() {
         }
         layers.release()
 
-        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, brushTexProgram, blendProgram)) {
+        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, brushTexProgram, blendProgram, shadowProgram)) {
             if (p != 0) GLES30.glDeleteProgram(p)
         }
         brushProgram = 0
@@ -619,6 +717,7 @@ void main() {
         checkerProgram = 0
         brushTexProgram = 0
         blendProgram = 0
+        shadowProgram = 0
 
         val buffers = intArrayOf(quadVbo, brushQuadVbo, instanceVbo)
         for (b in buffers) {
@@ -671,6 +770,7 @@ void main() {
         brushProgram = linkProgram(BRUSH_VERTEX_SHADER, BRUSH_FRAGMENT_SHADER)
         quadProgram = linkProgram(QUAD_VERTEX_SHADER, QUAD_FRAGMENT_SHADER)
         checkerProgram = linkProgram(QUAD_VERTEX_SHADER, CHECKER_FRAGMENT_SHADER)
+        shadowProgram = linkProgram(QUAD_VERTEX_SHADER, SHADOW_FRAGMENT_SHADER)
         brushTexProgram = linkProgram(QUAD_VERTEX_SHADER, BRUSH_TEX_FRAGMENT_SHADER)
         blendProgram = linkProgram(QUAD_VERTEX_SHADER, BLEND_FRAGMENT_SHADER)
 
@@ -689,6 +789,12 @@ void main() {
             uCheckerMatrix = GLES30.glGetUniformLocation(checkerProgram, "uMatrix")
             uCheckerSize = GLES30.glGetUniformLocation(checkerProgram, "uSize")
             uCheckerCells = GLES30.glGetUniformLocation(checkerProgram, "uCells")
+        }
+        if (shadowProgram != 0) {
+            uShadowMatrix = GLES30.glGetUniformLocation(shadowProgram, "uMatrix")
+            uShadowSize = GLES30.glGetUniformLocation(shadowProgram, "uSize")
+            uShadowCanvas = GLES30.glGetUniformLocation(shadowProgram, "uCanvas")
+            uShadowMargin = GLES30.glGetUniformLocation(shadowProgram, "uMargin")
         }
         if (brushTexProgram != 0) {
             uGenMatrix = GLES30.glGetUniformLocation(brushTexProgram, "uMatrix")
@@ -1096,6 +1202,7 @@ void main() {
         GLES30.glDisableVertexAttribArray(0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         compositeTex = dstTex
+        compositeFbo = dstFbo
     }
 
     // =====================================================================
@@ -1106,10 +1213,32 @@ void main() {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glViewport(0, 0, camera.viewportWidth, camera.viewportHeight)
         GLES30.glDisable(GLES30.GL_BLEND)
-        GLES30.glClearColor(0.05f, 0.05f, 0.06f, 1f)
+        // Deep matte charcoal workspace (#121214).
+        GLES30.glClearColor(0.0706f, 0.0706f, 0.0784f, 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
 
         camera.buildViewMatrix(viewMatrix)
+
+        // Soft drop shadow around the canvas, so the artwork floats above the workspace.
+        if (shadowProgram != 0) {
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFuncSeparate(
+                GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA,
+                GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA
+            )
+            Matrix.translateM(shadowMatrix, 0, viewMatrix, 0, -SHADOW_MARGIN, -SHADOW_MARGIN, 0f)
+            GLES30.glUseProgram(shadowProgram)
+            GLES30.glUniformMatrix4fv(uShadowMatrix, 1, false, shadowMatrix, 0)
+            GLES30.glUniform2f(
+                uShadowSize,
+                CANVAS_SIZE + 2f * SHADOW_MARGIN,
+                CANVAS_SIZE + 2f * SHADOW_MARGIN
+            )
+            GLES30.glUniform2f(uShadowCanvas, CANVAS_SIZE.toFloat(), CANVAS_SIZE.toFloat())
+            GLES30.glUniform1f(uShadowMargin, SHADOW_MARGIN)
+            drawUnitQuad()
+            GLES30.glDisable(GLES30.GL_BLEND)
+        }
 
         // Checkerboard behind the (transparent) canvas.
         if (checkerProgram != 0) {

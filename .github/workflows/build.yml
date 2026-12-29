@@ -33,6 +33,14 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      # The fixed signing key is committed in app/keystore/probrush.jks, so every
+      # build is signed with the same certificate and installs over the previous APK.
+      - name: Verify the fixed signing keystore
+        run: |
+          test -f app/keystore/probrush.jks || { echo "missing app/keystore/probrush.jks"; exit 1; }
+          keytool -list -v -keystore app/keystore/probrush.jks -storepass android123 -storetype PKCS12 \
+            | grep -E "Alias name|Owner:|SHA256:" || true
+
       - name: Build the debug APK
         run: gradle assembleDebug --no-daemon --stacktrace
 

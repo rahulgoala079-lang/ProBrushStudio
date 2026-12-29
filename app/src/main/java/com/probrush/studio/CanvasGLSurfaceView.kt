@@ -1,5 +1,6 @@
 package com.probrush.studio
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.opengl.GLSurfaceView
@@ -7,6 +8,7 @@ import android.opengl.Matrix
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.ViewConfiguration
+import android.view.animation.OvershootInterpolator
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -167,6 +169,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         const val MODE_PENDING = 1   // one finger down, not yet a stroke
         const val MODE_DRAW = 2
         const val MODE_GESTURE = 3
+        const val MODE_EYEDROPPER = 4
 
         const val TAP_TIMEOUT_MS = 350L
     }
@@ -185,6 +188,30 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     /** Notified on the UI thread with a fresh layer thumbnail (after a stroke ends). */
     var onThumbnail: ((Int, Bitmap) -> Unit)? = null
 
+    /** Fired on the UI thread when a stroke starts (the HUD fades out). */
+    var onStrokeStart: (() -> Unit)? = null
+
+    /** Fired on the UI thread when the stroke ends (the HUD fades back in). */
+    var onStrokeEnd: (() -> Unit)? = null
+
+    /** Fired on the UI thread with the colour picked by the eyedropper. */
+    var onColorPicked: ((Int) -> Unit)? = null
+
+    /** Fired on the UI thread when the eyedropper touch has finished. */
+    var onEyedropperFinished: (() -> Unit)? = null
+
+    /** Fired on the UI thread with the finger position while the eyedropper is active. */
+    var onEyedropperMove: ((Float, Float) -> Unit)? = null
+
+    /** Fired on the UI thread with the exported PNG bitmap. */
+    var onExportReady: ((Bitmap) -> Unit)? = null
+
+    /** Fired on the UI thread after a two-finger (undo) or three-finger (redo) tap. */
+    var onQuickHistory: ((Boolean) -> Unit)? = null
+
+    /** When true a single-finger touch on the canvas picks a colour instead of painting. */
+    var eyedropperMode: Boolean = false
+
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val canvasPoint = FloatArray(2)
 
@@ -196,6 +223,10 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     private var downPressure = 0.5f
     private var maxPointers = 1
     private var gestureMoved = false
+
+    // ---- pinch-to-fit -----------------------------------------------------------
+    private var gestureStartZoom = 1f
+    private var fitAnimator: ValueAnimator? = null
 
     // ---- gesture baseline ------------------------------------------------------
     private var gestureValid = false
@@ -229,6 +260,12 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         }
         renderer.onThumbnail = { layerId, bitmap ->
             post { onThumbnail?.invoke(layerId, bitmap) }
+        }
+        renderer.onColorPicked = { color ->
+            post { onColorPicked?.invoke(color) }
+        }
+        renderer.onExportReady = { bitmap ->
+            post { onExportReady?.invoke(bitmap) }
         }
     }
 
@@ -392,6 +429,12 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     }
 
     private fun onDown(event: MotionEvent) {
+        fitAnimator?.cancel()
+        if (eyedropperMode) {
+            mode = MODE_EYEDROPPER
+            pickColorAt(event.x, event.y)
+            return
+        }
         downTime = event.eventTime
         downX = event.x
         downY = event.y
@@ -406,6 +449,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
 
     private fun onPointerDown(event: MotionEvent) {
         maxPointers = max(maxPointers, event.pointerCount)
+        if (mode != MODE_GESTURE) gestureStartZoom = camera.zoom
 
         when (mode) {
             MODE_PENDING -> {
@@ -440,7 +484,27 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
             MODE_GESTURE -> {
                 if (event.pointerCount >= 2) applyGestureMove(event)
             }
+            MODE_EYEDROPPER -> pickColorAt(event.x, event.y)
         }
+    }
+
+    /** Eyedropper: map the touch to canvas space and read the composited pixel. */
+    private fun pickColorAt(screenX: Float, screenY: Float) {
+        camera.screenToCanvas(screenX, screenY, canvasPoint)
+        val cx = canvasPoint[0]
+        val cy = canvasPoint[1]
+        queueEvent { renderer.pickColor(cx, cy) }
+        onEyedropperMove?.invoke(screenX, screenY)
+    }
+
+    /** Asks the renderer for a full-resolution copy of the composite (PNG export). */
+    fun requestExport() {
+        queueEvent { renderer.exportBitmap() }
+    }
+
+    /** Springs the camera back to the whole canvas, centred and unrotated. */
+    fun resetView() {
+        animateCameraToFit()
     }
 
     private fun onPointerUp(event: MotionEvent) {
@@ -458,13 +522,26 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
             MODE_GESTURE -> {
                 if (!gestureMoved && duration <= TAP_TIMEOUT_MS) {
                     when (maxPointers) {
-                        2 -> undo()
-                        3 -> redo()
+                        2 -> {
+                            undo()
+                            onQuickHistory?.invoke(true)
+                        }
+                        3 -> {
+                            redo()
+                            onQuickHistory?.invoke(false)
+                        }
                     }
+                } else {
+                    maybeSnapToFit()
                 }
             }
             MODE_DRAW -> {
                 finishStroke()
+            }
+            MODE_EYEDROPPER -> {
+                pickColorAt(event.x, event.y)
+                eyedropperMode = false
+                onEyedropperFinished?.invoke()
             }
         }
         mode = MODE_NONE
@@ -475,6 +552,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     private fun finishStroke() {
         interpolator.end()
         queueEvent { renderer.endStroke() }
+        onStrokeEnd?.invoke()
         requestRender()
     }
 
@@ -491,6 +569,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         lastMoveX = downX
         lastMoveY = downY
         mode = MODE_DRAW
+        onStrokeStart?.invoke()
         requestRender()
     }
 
@@ -621,5 +700,40 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
             gestureMoved = true
         }
         requestRender()
+    }
+
+    // =====================================================================
+    // Quick pinch-to-fit
+    // =====================================================================
+
+    /** A quick pinch-in (zoom falls by more than ~38%) springs the canvas back to fit. */
+    private fun maybeSnapToFit() {
+        if (camera.zoom >= gestureStartZoom * 0.62f) return
+        animateCameraToFit()
+    }
+
+    /** Springs the camera back to the whole canvas, centred and unrotated. */
+    private fun animateCameraToFit() {
+        fitAnimator?.cancel()
+        val startZoom = camera.zoom
+        val startRotation = camera.rotation
+        val startX = camera.centerX
+        val startY = camera.centerY
+        val targetX = Camera2D.CANVAS_SIZE * 0.5f
+        val targetY = Camera2D.CANVAS_SIZE * 0.5f
+
+        val animator = ValueAnimator.ofFloat(0f, 1f)
+        animator.duration = 340L
+        animator.interpolator = OvershootInterpolator(1.1f)
+        animator.addUpdateListener { animation ->
+            val t = animation.animatedValue as Float
+            camera.zoom = startZoom + (1f - startZoom) * t
+            camera.rotation = startRotation - startRotation * t
+            camera.centerX = startX + (targetX - startX) * t
+            camera.centerY = startY + (targetY - startY) * t
+            requestRender()
+        }
+        animator.start()
+        fitAnimator = animator
     }
 }

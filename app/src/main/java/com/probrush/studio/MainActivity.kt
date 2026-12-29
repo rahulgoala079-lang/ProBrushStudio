@@ -2,48 +2,83 @@ package com.probrush.studio
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.animation.DecelerateInterpolator
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.CheckBox
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.PopupMenu
+import android.widget.PopupWindow
 import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
-import kotlin.math.pow
+import android.widget.Toast
+import java.io.File
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
  * ProBrush Studio — a Procreate-style painting surface.
  *
- * The activity only wires the HUD to the GL surface: brush size / opacity sliders on
- * the left, Undo / Redo / Clear / Eraser / Color on the top bar, a live brush-size
- * preview circle, and the slide-over layers drawer on the right.
+ * The activity wires the HUD to the GL surface: the icon toolbar (top), the slim
+ * precision-slider capsule (left), the colour-disc popover, the layers drawer (right),
+ * the eyedropper loupe, the auto-hiding HUD and the undo/redo pill.
  */
 class MainActivity : Activity() {
 
     private lateinit var canvasView: CanvasGLSurfaceView
     private lateinit var previewView: BrushPreviewView
+    private lateinit var loupeView: LoupeView
+    private lateinit var topBar: View
+    private lateinit var sideBar: View
+    private lateinit var toastPill: TextView
 
-    private lateinit var undoButton: TextView
-    private lateinit var redoButton: TextView
-    private lateinit var clearButton: TextView
-    private lateinit var eraserButton: TextView
-    private lateinit var colorButton: TextView
-    private lateinit var layersButton: TextView
+    private lateinit var canvasActionsButton: ImageView
+    private lateinit var adjustmentsButton: ImageView
+    private lateinit var selectionButton: ImageView
+    private lateinit var undoButton: ImageView
+    private lateinit var redoButton: ImageView
+    private lateinit var brushLibraryButton: ImageView
+    private lateinit var smudgeButton: ImageView
+    private lateinit var eraserButton: ImageView
+    private lateinit var layersButton: ImageView
+    private lateinit var colorDisc: ColorDiscView
 
-    private lateinit var sizeSeek: SeekBar
-    private lateinit var opacitySeek: SeekBar
+    private lateinit var sizeSlider: ProSlider
+    private lateinit var opacitySlider: ProSlider
+    private lateinit var eyedropperButton: ImageView
 
     private lateinit var layersDrawer: View
     private lateinit var layerList: ListView
     private lateinit var addLayerButton: TextView
     private lateinit var layerAdapter: LayerAdapter
+
+    private var colorPopup: PopupWindow? = null
+    private var hudHidden = false
+    private var lastPickedColor = Color.BLACK
+
+    private val recentColors = ArrayList<Int>()
+    private val savedColors = intArrayOf(
+        Color.BLACK, Color.WHITE, 0xFF3A7BD5.toInt(), 0xFF5AC8FA.toInt(),
+        0xFF34C759.toInt(), 0xFFFFCC00.toInt(), 0xFFFF9500.toInt(), 0xFFFF3B30.toInt(),
+        0xFFAF52DE.toInt(), 0xFF8E8E93.toInt()
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,24 +87,34 @@ class MainActivity : Activity() {
 
         canvasView = findViewById(R.id.canvasView)
         previewView = findViewById(R.id.brushPreview)
+        loupeView = findViewById(R.id.loupeView)
+        topBar = findViewById(R.id.topBar)
+        sideBar = findViewById(R.id.sideBar)
+        toastPill = findViewById(R.id.toastPill)
 
+        canvasActionsButton = findViewById(R.id.canvasActionsButton)
+        adjustmentsButton = findViewById(R.id.adjustmentsButton)
+        selectionButton = findViewById(R.id.selectionButton)
         undoButton = findViewById(R.id.undoButton)
         redoButton = findViewById(R.id.redoButton)
-        clearButton = findViewById(R.id.clearButton)
+        brushLibraryButton = findViewById(R.id.brushLibraryButton)
+        smudgeButton = findViewById(R.id.smudgeButton)
         eraserButton = findViewById(R.id.eraserButton)
-        colorButton = findViewById(R.id.colorButton)
         layersButton = findViewById(R.id.layersButton)
+        colorDisc = findViewById(R.id.colorDisc)
 
-        sizeSeek = findViewById(R.id.sizeSeek)
-        opacitySeek = findViewById(R.id.opacitySeek)
+        sizeSlider = findViewById(R.id.sizeSlider)
+        opacitySlider = findViewById(R.id.opacitySlider)
+        eyedropperButton = findViewById(R.id.eyedropperButton)
 
         layersDrawer = findViewById(R.id.layersDrawer)
         layerList = findViewById(R.id.layerList)
         addLayerButton = findViewById(R.id.addLayerButton)
 
         wireLayers()
-        wireButtons()
-        wireSliders()
+        wireToolbar()
+        wireSidebar()
+        wireHud()
         setHistoryState(false, false)
     }
 
@@ -81,6 +126,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        colorPopup?.dismiss()
         canvasView.onPause()
     }
 
@@ -95,79 +141,333 @@ class MainActivity : Activity() {
     }
 
     // =====================================================================
-    // HUD
+    // Toolbar
     // =====================================================================
 
-    private fun wireButtons() {
-        undoButton.setOnClickListener { canvasView.undo() }
-        redoButton.setOnClickListener { canvasView.redo() }
-        clearButton.setOnClickListener { canvasView.clearCanvas() }
+    private fun tick(view: View) {
+        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
 
-        eraserButton.setOnClickListener {
+    private fun wireToolbar() {
+        canvasActionsButton.setOnClickListener { view ->
+            tick(view)
+            showCanvasActionsMenu(view)
+        }
+
+        adjustmentsButton.setOnClickListener { view ->
+            tick(view)
+            showInfoDialog(R.string.action_adjustments, R.string.adjustments_placeholder)
+        }
+
+        selectionButton.setOnClickListener { view ->
+            tick(view)
+            showInfoDialog(R.string.action_selection, R.string.selection_placeholder)
+        }
+
+        undoButton.setOnClickListener { view ->
+            tick(view)
+            canvasView.undo()
+            showToastPill(getString(R.string.action_undo))
+        }
+
+        redoButton.setOnClickListener { view ->
+            tick(view)
+            canvasView.redo()
+            showToastPill(getString(R.string.action_redo))
+        }
+
+        brushLibraryButton.setOnClickListener { view ->
+            tick(view)
+            showInfoDialog(R.string.brush_library_title, R.string.brush_library_text)
+        }
+
+        smudgeButton.setOnClickListener { view ->
+            tick(view)
+            showInfoDialog(R.string.action_smudge, R.string.smudge_placeholder)
+        }
+
+        eraserButton.setOnClickListener { view ->
+            tick(view)
             val next = !canvasView.brush.eraser
             canvasView.brush.eraser = next
             eraserButton.isSelected = next
         }
 
-        colorButton.setOnClickListener {
-            showColorPickerDialog(
-                R.string.dialog_color_title,
-                canvasView.brush.color
-            ) { picked -> canvasView.brush.color = picked }
+        layersButton.setOnClickListener { view ->
+            tick(view)
+            toggleDrawer()
         }
 
-        layersButton.setOnClickListener { toggleDrawer() }
+        colorDisc.setOnClickListener { view ->
+            tick(view)
+            showColorPopover(canvasView.brush.color) { picked ->
+                canvasView.brush.color = picked
+                colorDisc.color = picked
+            }
+        }
 
         canvasView.onHistoryChanged = { canUndo, canRedo -> setHistoryState(canUndo, canRedo) }
     }
 
+    private fun showCanvasActionsMenu(anchor: View) {
+        val menu = PopupMenu(this, anchor)
+        menu.menu.add(0, 1, 0, R.string.action_clear)
+        menu.menu.add(0, 2, 1, R.string.action_export_png)
+        menu.menu.add(0, 3, 2, R.string.action_reset_view)
+        menu.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> canvasView.clearCanvas()
+                2 -> exportPng()
+                3 -> canvasView.resetView()
+            }
+            true
+        }
+        menu.show()
+    }
+
+    private fun showInfoDialog(titleRes: Int, messageRes: Int) {
+        AlertDialog.Builder(this)
+            .setTitle(titleRes)
+            .setMessage(messageRes)
+            .setPositiveButton(R.string.dialog_close, null)
+            .show()
+    }
+
     private fun setHistoryState(canUndo: Boolean, canRedo: Boolean) {
         undoButton.isEnabled = canUndo
-        undoButton.alpha = if (canUndo) 1f else 0.35f
+        undoButton.alpha = if (canUndo) 1f else 0.3f
         redoButton.isEnabled = canRedo
-        redoButton.alpha = if (canRedo) 1f else 0.35f
+        redoButton.alpha = if (canRedo) 1f else 0.3f
     }
 
-    private fun wireSliders() {
-        sizeSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val size = sizeForProgress(progress)
-                canvasView.brush.size = size
-                if (fromUser) showSizePreview(size)
-            }
-
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {
-                showSizePreview(sizeForProgress(sizeSeek.progress))
-            }
-
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                previewView.hide()
-            }
-        })
-
-        opacitySeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                canvasView.brush.opacity = progress / 100f
-            }
-
-            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-        })
-
-        // Apply the initial slider values.
-        canvasView.brush.size = sizeForProgress(sizeSeek.progress)
-        canvasView.brush.opacity = opacitySeek.progress / 100f
+    private fun setBrushColor(color: Int) {
+        canvasView.brush.color = color
+        colorDisc.color = color
+        rememberRecentColor(color)
     }
 
-    /** Exponential mapping so small brushes get most of the slider travel. */
-    private fun sizeForProgress(progress: Int): Float {
-        return 4f * 60f.pow(progress.coerceIn(0, 100) / 100f)
+    private fun rememberRecentColor(color: Int) {
+        recentColors.remove(color)
+        recentColors.add(0, color)
+        while (recentColors.size > 8) recentColors.removeAt(recentColors.size - 1)
     }
 
-    /** Shows the preview circle at the real on-screen brush diameter. */
-    private fun showSizePreview(canvasSize: Float) {
-        val screenRadius = canvasSize * 0.5f * canvasView.camera.currentScale()
-        previewView.show(screenRadius, canvasView.width * 0.5f, canvasView.height * 0.5f)
+    // =====================================================================
+    // Left capsule: sliders + eyedropper
+    // =====================================================================
+
+    private fun wireSidebar() {
+        sizeSlider.value = 0.5f
+        opacitySlider.value = 1f
+
+        sizeSlider.onValueChanged = { value ->
+            val size = sizeForValue(value)
+            canvasView.brush.size = size
+            val screenRadius = size * 0.5f * canvasView.camera.currentScale()
+            previewView.showRing(
+                screenRadius,
+                "${(value * 100f).roundToInt()}% · ${size.roundToInt()} px"
+            )
+        }
+        sizeSlider.onTrackingChanged = { tracking ->
+            if (!tracking) previewView.hide()
+        }
+
+        opacitySlider.onValueChanged = { value ->
+            canvasView.brush.opacity = value
+            previewView.showLabel("${(value * 100f).roundToInt()}%")
+        }
+        opacitySlider.onTrackingChanged = { tracking ->
+            if (!tracking) previewView.hide()
+        }
+
+        eyedropperButton.setOnClickListener { view ->
+            tick(view)
+            val next = !canvasView.eyedropperMode
+            canvasView.eyedropperMode = next
+            eyedropperButton.isSelected = next
+            loupeView.previousColor = canvasView.brush.color
+            loupeView.newColor = canvasView.brush.color
+        }
+
+        // Apply the initial values.
+        canvasView.brush.size = sizeForValue(sizeSlider.value)
+        canvasView.brush.opacity = opacitySlider.value
+        colorDisc.color = canvasView.brush.color
+    }
+
+    /** Exponential mapping: 0..1 -> 4..240 canvas pixels. */
+    private fun sizeForValue(value: Float): Float {
+        return (4.0 * Math.pow(60.0, value.coerceIn(0f, 1f).toDouble())).toFloat()
+    }
+
+    // =====================================================================
+    // Auto-hiding HUD + undo/redo pill + eyedropper loupe
+    // =====================================================================
+
+    private fun wireHud() {
+        canvasView.onStrokeStart = { fadeHud(0f, 150L) }
+        canvasView.onStrokeEnd = { fadeHud(1f, 200L) }
+
+        canvasView.onColorPicked = { color ->
+            lastPickedColor = color
+            loupeView.newColor = color
+        }
+
+        canvasView.onQuickHistory = { isUndo ->
+            showToastPill(getString(if (isUndo) R.string.action_undo else R.string.action_redo))
+        }
+        canvasView.onEyedropperMove = { x, y ->
+            val offset = -110f * resources.displayMetrics.density
+            loupeView.show(x, y + offset)
+        }
+        canvasView.onEyedropperFinished = {
+            loupeView.hide()
+            eyedropperButton.isSelected = false
+            setBrushColor(lastPickedColor)
+        }
+
+        canvasView.onExportReady = { bitmap -> savePng(bitmap) }
+    }
+
+    private fun fadeHud(alpha: Float, duration: Long) {
+        if (hudHidden == (alpha == 0f)) return
+        hudHidden = alpha == 0f
+        val interpolator = DecelerateInterpolator()
+        topBar.animate().alpha(alpha).setDuration(duration).setInterpolator(interpolator).start()
+        sideBar.animate().alpha(alpha).setDuration(duration).setInterpolator(interpolator).start()
+    }
+
+    private fun showToastPill(text: String) {
+        toastPill.text = text
+        toastPill.visibility = View.VISIBLE
+        toastPill.animate().cancel()
+        toastPill.animate()
+            .alpha(1f)
+            .setDuration(120L)
+            .withEndAction {
+                toastPill.animate()
+                    .alpha(0f)
+                    .setStartDelay(700L)
+                    .setDuration(220L)
+                    .withEndAction { toastPill.visibility = View.INVISIBLE }
+                    .start()
+            }
+            .start()
+    }
+
+    // =====================================================================
+    // PNG export
+    // =====================================================================
+
+    private fun exportPng() {
+        canvasView.requestExport()
+    }
+
+    private fun savePng(bitmap: Bitmap) {
+        Thread {
+            val name = "ProBrush-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".png"
+            val dir = File(getExternalFilesDir(null), "exports")
+            dir.mkdirs()
+            val file = File(dir, name)
+            val ok = try {
+                FileOutputStream(file).use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+            } catch (e: Exception) {
+                false
+            }
+            runOnUiThread {
+                val message = if (ok) {
+                    getString(R.string.export_done, file.absolutePath)
+                } else {
+                    getString(R.string.export_failed, file.absolutePath)
+                }
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
+    // =====================================================================
+    // Colour popover (hue ring + SV disc + swatches)
+    // =====================================================================
+
+    private fun showColorPopover(initialColor: Int, onPicked: (Int) -> Unit) {
+        colorPopup?.dismiss()
+
+        val content = layoutInflater.inflate(R.layout.popover_color_picker, null)
+        val picker = content.findViewById<ColorPickerView>(R.id.colorPicker)
+        val readout = content.findViewById<TextView>(R.id.colorReadout)
+        val recentRow = content.findViewById<LinearLayout>(R.id.recentRow)
+        val savedRow = content.findViewById<LinearLayout>(R.id.savedRow)
+
+        var current = initialColor
+
+        fun refreshReadout(color: Int) {
+            readout.text = String.format(
+                Locale.US, "#%06X  ·  RGB %d, %d, %d",
+                color and 0xFFFFFF, Color.red(color), Color.green(color), Color.blue(color)
+            )
+        }
+
+        picker.setColor(initialColor)
+        refreshReadout(initialColor)
+        picker.onColorChanged = { color ->
+            current = color
+            refreshReadout(color)
+            onPicked(color)
+        }
+
+        fun fillSwatches(row: LinearLayout, colors: List<Int>) {
+            row.removeAllViews()
+            val density = resources.displayMetrics.density
+            val size = (24f * density).toInt()
+            val margin = (4f * density).toInt()
+            for (color in colors) {
+                val swatch = View(this)
+                val params = LinearLayout.LayoutParams(size, size)
+                params.setMargins(margin, 0, 0, 0)
+                swatch.layoutParams = params
+                val shape = GradientDrawable()
+                shape.shape = GradientDrawable.OVAL
+                shape.setColor(color)
+                shape.setStroke((1.5f * density).toInt(), 0x33FFFFFF)
+                swatch.background = shape
+                swatch.setOnClickListener {
+                    picker.setColor(color)
+                    current = color
+                    refreshReadout(color)
+                    onPicked(color)
+                }
+                row.addView(swatch)
+            }
+        }
+
+        val recentList = if (recentColors.isEmpty()) listOf(initialColor) else recentColors.toList()
+        fillSwatches(recentRow, recentList)
+        fillSwatches(savedRow, savedColors.toList())
+
+        val density = resources.displayMetrics.density
+        val popupWidth = (252f * density).toInt()
+        val popup = PopupWindow(
+            content,
+            popupWidth,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            true
+        )
+        popup.isOutsideTouchable = true
+        popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        popup.elevation = 14f * density
+        popup.showAsDropDown(
+            colorDisc,
+            colorDisc.width - popupWidth + (6f * density).toInt(),
+            (6f * density).toInt()
+        )
+        popup.setOnDismissListener {
+            rememberRecentColor(current)
+            colorPopup = null
+        }
+        colorPopup = popup
     }
 
     // =====================================================================
@@ -180,7 +480,9 @@ class MainActivity : Activity() {
 
         layerAdapter.onRowClick = { info ->
             if (info.isBackground) {
-                showBackgroundColorDialog(info)
+                showColorPopover(info.color) { picked ->
+                    canvasView.setCanvasBackgroundColor(picked)
+                }
             } else {
                 canvasView.setActiveLayer(info.id)
                 showLayerOptions(info)
@@ -273,48 +575,6 @@ class MainActivity : Activity() {
             canvasView.deleteLayer(layerId)
             dialog.dismiss()
         }
-    }
-
-    private fun showBackgroundColorDialog(info: LayerInfo) {
-        showColorPickerDialog(R.string.dialog_background_title, info.color) { picked ->
-            canvasView.setCanvasBackgroundColor(picked)
-        }
-    }
-
-    // =====================================================================
-    // Colour picker
-    // =====================================================================
-
-    private fun showColorPickerDialog(titleRes: Int, initialColor: Int, onPicked: (Int) -> Unit) {
-        val content = layoutInflater.inflate(R.layout.dialog_color_picker, null)
-        val wheel = content.findViewById<ColorWheelView>(R.id.colorWheel)
-        val brightnessSeek = content.findViewById<SeekBar>(R.id.brightnessSeek)
-        val swatch = content.findViewById<View>(R.id.colorSwatch)
-
-        val hsv = FloatArray(3)
-        Color.colorToHSV(initialColor, hsv)
-        wheel.setHueSat(hsv[0], hsv[1])
-        wheel.brightness = hsv[2]
-        brightnessSeek.progress = (hsv[2] * 100f).toInt().coerceIn(0, 100)
-        swatch.setBackgroundColor(wheel.color())
-
-        wheel.onColorChanged = { swatch.setBackgroundColor(it) }
-        brightnessSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                wheel.brightness = progress / 100f
-                swatch.setBackgroundColor(wheel.color())
-            }
-
-            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-        })
-
-        AlertDialog.Builder(this)
-            .setTitle(titleRes)
-            .setView(content)
-            .setPositiveButton(R.string.dialog_ok) { _, _ -> onPicked(wheel.color()) }
-            .setNegativeButton(R.string.dialog_cancel, null)
-            .show()
     }
 
     // =====================================================================

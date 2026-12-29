@@ -15,8 +15,32 @@ android {
         versionName = "1.0"
     }
 
+    // One fixed signing key for every build (local and GitHub Actions), so a new APK
+    // always installs over the previous one without uninstalling.
+    // Keystore: app/keystore/probrush.jks (PKCS12), alias probrushkey, password android123.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("keystore/probrush.jks")
+            storePassword = "android123"
+            keyAlias = "probrushkey"
+            keyPassword = "android123"
+            storeType = "PKCS12"
+        }
+        create("release") {
+            storeFile = file("keystore/probrush.jks")
+            storePassword = "android123"
+            keyAlias = "probrushkey"
+            keyPassword = "android123"
+            storeType = "PKCS12"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
