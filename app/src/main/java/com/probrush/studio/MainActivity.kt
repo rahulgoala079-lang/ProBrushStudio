@@ -102,6 +102,7 @@ class MainActivity : Activity() {
         eraserButton = findViewById(R.id.eraserButton)
         layersButton = findViewById(R.id.layersButton)
         colorDisc = findViewById(R.id.colorDisc)
+        brushLibraryButton.isSelected = true
 
         sizeSlider = findViewById(R.id.sizeSlider)
         opacitySlider = findViewById(R.id.opacitySlider)

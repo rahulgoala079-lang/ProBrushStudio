@@ -29,7 +29,6 @@
         android:layout_gravity="top"
         android:background="@drawable/bg_toolbar"
         android:fillViewport="true"
-        android:horizontalScrollBarEnabled="false"
         android:overScrollMode="never"
         android:scrollbars="none">
 
@@ -84,7 +83,6 @@
                 style="@style/ToolIcon"
                 android:layout_marginStart="6dp"
                 android:contentDescription="@string/action_brush_library"
-                android:selected="true"
                 android:src="@drawable/ic_brush" />
 
             <ImageView
