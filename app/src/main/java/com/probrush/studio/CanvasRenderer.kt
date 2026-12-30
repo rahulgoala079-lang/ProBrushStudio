@@ -1428,7 +1428,16 @@ void main() {
             val g = thumbScratch.get(o + 1).toInt() and 0xFF
             val b = thumbScratch.get(o + 2).toInt() and 0xFF
             val a = thumbScratch.get(o + 3).toInt() and 0xFF
-            pixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+            // Composite over a light checkerboard so black ink stays visible in the
+            // dark layers drawer.
+            val tx = (i % THUMB_SIZE) / 8
+            val ty = (i / THUMB_SIZE) / 8
+            val bg = if (((tx + ty) and 1) == 0) 255 else 226
+            val inv = 255 - a
+            val rr = (r * a + bg * inv) / 255
+            val gg = (g * a + bg * inv) / 255
+            val bb = (b * a + bg * inv) / 255
+            pixels[i] = (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
         }
         val bitmap = Bitmap.createBitmap(THUMB_SIZE, THUMB_SIZE, Bitmap.Config.ARGB_8888)
         bitmap.setPixels(pixels, 0, THUMB_SIZE, 0, 0, THUMB_SIZE, THUMB_SIZE)

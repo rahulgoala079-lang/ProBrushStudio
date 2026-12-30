@@ -1,6 +1,7 @@
 package com.probrush.studio
 
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Intent
 import android.os.SystemClock
 import android.graphics.Bitmap
@@ -13,6 +14,8 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.animation.DecelerateInterpolator
@@ -312,7 +315,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var adjustmentReset: TextView
     private lateinit var adjustmentCancel: TextView
     private lateinit var adjustmentApply: TextView
-    private var layerOptionsDialog: AlertDialog? = null
+    private var layerOptionsDialog: Dialog? = null
     private var lastBackPress = 0L
 
     /** Back: close the open panel first, exit only on a double back press. */
@@ -4458,21 +4461,48 @@ class MainActivity : ComponentActivity() {
             maskPaintButton.isSelected = maskEditActive
         }
 
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(R.string.layer_options_title)
-            .setView(content)
-            .setPositiveButton(R.string.dialog_close, null)
-            .show()
+        // Modern obsidian glassmorphic modal (no more sharp grey AlertDialog).
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setContentView(content)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.setDimAmount(0.5f)
+        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        dialog.window?.setLayout(
+            (320f * resources.displayMetrics.density).toInt(),
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        dialog.setOnShowListener {
+            content.post {
+                ProcreateSpringAnimator.popIn(
+                    content, content.width / 2f, content.height / 2f
+                )
+            }
+        }
+        dialog.show()
         layerOptionsDialog = dialog
 
-        moveUp.setOnClickListener { canvasView.moveLayerUp(layerId) }
-        moveDown.setOnClickListener { canvasView.moveLayerDown(layerId) }
-        clear.setOnClickListener { canvasView.clearLayer(layerId) }
+        val doneButton = content.findViewById<TextView>(R.id.layerOptionsDone)
+        doneButton.setOnClickListener {
+            tick(it)
+            dialog.dismiss()
+        }
+
+        moveUp.setOnClickListener { tick(it); canvasView.moveLayerUp(layerId) }
+        moveDown.setOnClickListener { tick(it); canvasView.moveLayerDown(layerId) }
+        clear.setOnClickListener { tick(it); canvasView.clearLayer(layerId) }
+        content.findViewById<TextView>(R.id.layerMergeDownButton).setOnClickListener {
+            tick(it)
+            canvasView.mergeDown()
+            dialog.dismiss()
+        }
         duplicate.setOnClickListener {
+            tick(it)
             canvasView.duplicateLayer(layerId)
             dialog.dismiss()
         }
         delete.setOnClickListener {
+            tick(it)
             canvasView.deleteLayer(layerId)
             dialog.dismiss()
         }

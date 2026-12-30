@@ -103,6 +103,7 @@ class LayerManager(
         )
         layers.add(bg)
         val first = createLayer("Layer 1", layers.size)
+        nextName = 2
         activeLayerId = first.id
     }
 
@@ -192,10 +193,20 @@ class LayerManager(
         return layer
     }
 
+    /** Next unused "Layer N" name (never repeats an existing layer name). */
+    private fun nextUniqueName(): String {
+        val used = HashSet<String>()
+        for (l in layers) used.add(l.name)
+        var n = maxOf(nextName, layers.size)
+        while (used.contains("Layer " + n)) n++
+        nextName = n + 1
+        return "Layer " + n
+    }
+
     /** Creates a new empty paint layer directly above the active layer. */
     fun createLayerAboveActive(): PaintLayer {
         val activeIndex = indexOf(activeLayerId).let { if (it < 0) layers.size - 1 else it }
-        val name = "Layer " + nextName++
+        val name = nextUniqueName()
         val layer = createLayer(name, activeIndex + 1)
         activeLayerId = layer.id
         return layer

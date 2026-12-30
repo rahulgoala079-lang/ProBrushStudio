@@ -2,22 +2,24 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="#FF1B1B21">
+    android:background="@drawable/bg_glass_card">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingLeft="20dp"
+        android:paddingLeft="18dp"
         android:paddingTop="16dp"
-        android:paddingRight="20dp"
-        android:paddingBottom="8dp">
+        android:paddingRight="18dp"
+        android:paddingBottom="14dp">
 
         <TextView
             android:id="@+id/layerOptionsName"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="@color/text_primary"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#FFF5F5F7"
             android:textSize="16sp"
             android:textStyle="bold" />
 
@@ -34,7 +36,7 @@
 
         <TextView
             style="@style/SideLabel"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="6dp"
             android:text="@string/label_blend_mode" />
 
         <Spinner
@@ -47,85 +49,130 @@
             android:id="@+id/alphaLockCheck"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
             android:text="@string/layer_alpha_lock"
-            android:textColor="@color/text_primary" />
+            android:textColor="#FFF5F5F7" />
 
         <CheckBox
             android:id="@+id/clippingCheck"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/layer_clipping"
-            android:textColor="@color/text_primary" />
+            android:textColor="#FFF5F5F7" />
 
+        <!-- Row 1: Move Up | Move Down -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="10dp"
             android:orientation="horizontal">
 
             <TextView
                 android:id="@+id/layerMoveUpButton"
-                style="@style/TopButton"
+                style="@style/BottomPill"
                 android:layout_width="0dp"
                 android:layout_weight="1"
                 android:text="@string/layer_move_up" />
 
             <TextView
                 android:id="@+id/layerMoveDownButton"
-                style="@style/TopButton"
+                style="@style/BottomPill"
                 android:layout_width="0dp"
                 android:layout_weight="1"
                 android:text="@string/layer_move_down" />
         </LinearLayout>
 
+        <!-- Row 2: Drawing Assist | Add Mask -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="6dp"
             android:orientation="horizontal">
 
             <TextView
-                android:id="@+id/layerClearButton"
-                style="@style/TopButton"
+                android:id="@+id/layerAssistButton"
+                style="@style/BottomPill"
                 android:layout_width="0dp"
                 android:layout_weight="1"
-                android:text="@string/layer_clear" />
+                android:text="@string/guide_assist" />
+
+            <TextView
+                android:id="@+id/layerMaskButton"
+                style="@style/BottomPill"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:text="@string/layer_add_mask" />
+        </LinearLayout>
+
+        <!-- Row 3: Group | Merge Down -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/layerGroupButton"
+                style="@style/BottomPill"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:text="@string/layer_group_button" />
+
+            <TextView
+                android:id="@+id/layerMergeDownButton"
+                style="@style/BottomPill"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:text="@string/layer_merge_down" />
+        </LinearLayout>
+
+        <!-- Row 4: Duplicate | Clear -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
 
             <TextView
                 android:id="@+id/layerDuplicateButton"
-                style="@style/TopButton"
+                style="@style/BottomPill"
                 android:layout_width="0dp"
                 android:layout_weight="1"
                 android:text="@string/layer_duplicate" />
 
             <TextView
-                android:id="@+id/layerAssistButton"
-                style="@style/TopButton"
-                android:text="@string/guide_assist" />
-
-            <TextView
-                android:id="@+id/layerGroupButton"
-                style="@style/TopButton"
-                android:text="@string/layer_group_button" />
-
-            <TextView
-                android:id="@+id/layerMaskButton"
-                style="@style/TopButton"
-                android:text="@string/layer_add_mask" />
-
-            <TextView
-                android:id="@+id/layerMaskPaintButton"
-                style="@style/TopButton"
-                android:text="@string/layer_paint_mask" />
-
-            <TextView
-                android:id="@+id/layerDeleteButton"
-                style="@style/TopButton"
+                android:id="@+id/layerClearButton"
+                style="@style/BottomPill"
                 android:layout_width="0dp"
                 android:layout_weight="1"
-                android:text="@string/layer_delete" />
+                android:text="@string/layer_clear" />
         </LinearLayout>
 
+        <TextView
+            android:id="@+id/layerMaskPaintButton"
+            style="@style/BottomPill"
+            android:layout_width="match_parent"
+            android:layout_marginTop="6dp"
+            android:text="@string/layer_paint_mask"
+            android:visibility="gone" />
+
+        <!-- Row 5: Delete Layer (full width, crimson) -->
+        <TextView
+            android:id="@+id/layerDeleteButton"
+            style="@style/BottomPill"
+            android:layout_width="match_parent"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_pill_cancel"
+            android:text="@string/layer_delete"
+            android:textColor="#FFFF453A" />
+
+        <TextView
+            android:id="@+id/layerOptionsDone"
+            style="@style/BottomPill"
+            android:layout_width="match_parent"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_pill_apply"
+            android:text="@string/layer_options_done"
+            android:textColor="#FFFFFFFF" />
     </LinearLayout>
 </ScrollView>

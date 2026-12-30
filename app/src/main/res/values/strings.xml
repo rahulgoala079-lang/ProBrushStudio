@@ -276,6 +276,8 @@
     <string name="layer_hint">Tap a layer to edit it. + adds a layer above the active one.</string>
     <string name="layer_thumbnail">Layer thumbnail</string>
     <string name="layer_visibility">Layer visibility</string>
+    <string name="layer_options_done">Done</string>
+    <string name="layer_merge_down">Merge Down</string>
     <string name="layer_options_title">Layer options</string>
     <string name="label_layer_opacity">OPACITY</string>
     <string name="label_blend_mode">BLEND MODE</string>
