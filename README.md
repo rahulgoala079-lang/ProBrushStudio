@@ -71,6 +71,7 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `GalleryAdapter.kt` | Elevated artwork cards: white-composited thumbs, press scale, ••• menu |
 | `AnimationAudioManager.kt` | Audio track import, MediaPlayer preview, MP4 mux source |
 | `CropResizeOverlay.kt` | Draggable crop rectangle with corner / edge handles + size pill |
+| `StrokeStabilizer.kt` | 3-stage live stabiliser: one-euro filter, pull-string, window smoothing |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
 | `ProSlider.kt` | Vertical Procreate slider (tapered thumb) for size and opacity |
@@ -263,6 +264,23 @@ and both lists are offered as Shape / Grain pickers inside the Custom Brush Stud
 brush fragment shader is dual-texture: `uBrushTex` carries the stamp alpha and
 `uGrainTex` the tiled paper grain, so a light press shows grain while a hard press
 fills in smoothly.
+
+## Live stroke stabilisation
+
+Every incoming touch sample (including `getHistoricalX/Y`) passes through a 3-stage
+pipeline in `StrokeStabilizer` before the Catmull-Rom interpolation:
+
+1. **Velocity-adaptive One-Euro filter** — removes finger tremor at slow speeds while
+   staying lag-free on fast sweeps.
+2. **Virtual pull-string** — the nib only advances once the finger pulls a taut string
+   of radius `0..28dp` (scaled by the stabilizer level), killing kinks and wobbly corners.
+3. **Moving-window smoothing** — a 4-point weighted window removes polygonal segments.
+
+On lift the remaining string distance is caught up smoothly so the stroke ends under
+the finger. The **Stabilizer** button in the top toolbar opens a popover with
+**Off (0%) / Soft (35%) / Inking (70%) / Max Calligraphy (95%)** plus a fine-tune
+slider. Out of the box every brush carries a 35% motion filter and Inking / Calligraphy
+brushes 75%.
 
 ## QuickLine & QuickCurve
 
