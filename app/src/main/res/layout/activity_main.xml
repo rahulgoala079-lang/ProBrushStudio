@@ -754,11 +754,12 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- ColorDrop droplet pill that follows the finger -->
+    <!-- ColorDrop ghost droplet that follows the finger -->
     <View
         android:id="@+id/colorDroplet"
-        android:layout_width="28dp"
-        android:layout_height="28dp"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:elevation="24dp"
         android:visibility="gone" />
 
     <!-- Dimmed scrim behind the layers drawer: tap to close, blocks the canvas -->

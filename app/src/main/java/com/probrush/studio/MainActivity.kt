@@ -443,13 +443,6 @@ class MainActivity : ComponentActivity() {
             toggleDrawer()
         }
 
-        colorDisc.setOnClickListener { view ->
-            tick(view)
-            showColorPopover(canvasView.brush.color) { picked ->
-                canvasView.brush.color = picked
-                colorDisc.color = picked
-            }
-        }
 
         canvasView.onHistoryChanged = { canUndo, canRedo -> setHistoryState(canUndo, canRedo) }
     }
@@ -1017,10 +1010,10 @@ class MainActivity : ComponentActivity() {
 
     private fun wireColorDrop() {
         colorDropSeek.max = 100
-        colorDropSeek.progress = 35
+        colorDropSeek.progress = 33          // 5% + 33 * 0.9% = 35%
         colorDropSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                colorDrop.threshold = progress / 100f
+                colorDrop.threshold = 0.05f + progress * 0.009f   // 5% .. 95%
                 updateColorDropLabel()
                 scheduleColorDropFill()
             }
@@ -1032,57 +1025,79 @@ class MainActivity : ComponentActivity() {
         findViewById<TextView>(R.id.colorDropCancel).setOnClickListener { cancelColorDrop() }
         canvasView.onColorDropPixels = { pixels, w, h -> onColorDropPixels(pixels, w, h) }
 
-        // Drag from the active colour disc: a droplet follows the finger; releasing
-        // over the canvas floods the region under it.
-        val slop = 20f * resources.displayMetrics.density
+        // The disc is both a tap target (colour wheel) and the ColorDrop drag source:
+        // a single OnTouchListener decides which, and blocks the toolbar scroll view
+        // from stealing the gesture while dragging.
+        val dragSlop = 12f * resources.displayMetrics.density
         colorDisc.setOnTouchListener(object : View.OnTouchListener {
             private var downX = 0f
             private var downY = 0f
-            private var dragging = false
+            private var isDraggingColorDrop = false
 
             override fun onTouch(v: View, event: MotionEvent): Boolean {
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         downX = event.rawX
                         downY = event.rawY
-                        dragging = false
+                        isDraggingColorDrop = false
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        if (!dragging && hypot(event.rawX - downX, event.rawY - downY) > slop) {
-                            dragging = true
+                        val dist = hypot(event.rawX - downX, event.rawY - downY)
+                        if (!isDraggingColorDrop && dist > dragSlop) {
+                            isDraggingColorDrop = true
+                            colorPopup?.dismiss()      // the wheel stays closed while dragging
                             styleDroplet(canvasView.brush.color)
                             colorDroplet.visibility = View.VISIBLE
                         }
-                        if (dragging) {
-                            val loc = IntArray(2)
-                            colorDroplet.getLocationOnScreen(loc)
-                            val parentLoc = IntArray(2)
-                            (colorDroplet.parent as View).getLocationOnScreen(parentLoc)
-                            colorDroplet.x = event.rawX - parentLoc[0] - colorDroplet.width * 0.5f
-                            colorDroplet.y = event.rawY - parentLoc[1] - colorDroplet.height * 0.5f
-                        }
+                        if (isDraggingColorDrop) moveDroplet(event.rawX, event.rawY)
                         return true
                     }
                     MotionEvent.ACTION_UP -> {
-                        colorDroplet.visibility = View.GONE
-                        if (dragging) {
+                        if (isDraggingColorDrop) {
+                            colorDroplet.visibility = View.GONE
                             startColorDrop(event.rawX, event.rawY)
                         } else {
-                            v.performClick()
+                            toggleColorWheel()
                         }
-                        dragging = false
+                        isDraggingColorDrop = false
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
                         return true
                     }
                     MotionEvent.ACTION_CANCEL -> {
                         colorDroplet.visibility = View.GONE
-                        dragging = false
+                        isDraggingColorDrop = false
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
                         return true
                     }
                 }
                 return false
             }
         })
+    }
+
+    /** Tap on the colour disc: open or close the colour wheel popover. */
+    private fun toggleColorWheel() {
+        val existing = colorPopup
+        if (existing != null && existing.isShowing) {
+            existing.dismiss()
+            return
+        }
+        tick(colorDisc)
+        showColorPopover(canvasView.brush.color) { picked ->
+            canvasView.brush.color = picked
+            colorDisc.color = picked
+        }
+    }
+
+    /** Centres the ColorDrop ghost pill under the finger (parent coordinates). */
+    private fun moveDroplet(rawX: Float, rawY: Float) {
+        val parentView = colorDroplet.parent as? View ?: return
+        val loc = IntArray(2)
+        parentView.getLocationOnScreen(loc)
+        colorDroplet.x = rawX - loc[0] - colorDroplet.width * 0.5f
+        colorDroplet.y = rawY - loc[1] - colorDroplet.height * 0.5f
     }
 
     private fun styleDroplet(color: Int) {
@@ -1108,7 +1123,7 @@ class MainActivity : ComponentActivity() {
         ) return
         colorDropSeedX = cx.toInt()
         colorDropSeedY = cy.toInt()
-        colorDrop.threshold = colorDropSeek.progress / 100f
+        colorDrop.threshold = 0.05f + colorDropSeek.progress * 0.009f
         colorDrop.active = true
         canvasView.colorDropBegin()
     }
@@ -1122,7 +1137,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun updateColorDropLabel() {
-        colorDropLabel.text = getString(R.string.colordrop_threshold, colorDropSeek.progress)
+        colorDropLabel.text =
+            getString(R.string.colordrop_threshold, (colorDrop.threshold * 100f).roundToInt())
     }
 
     private fun scheduleColorDropFill() {
