@@ -1439,7 +1439,24 @@ class MainActivity : ComponentActivity() {
 
         syncSliders()
 
+        val tunePanel = content.findViewById<View>(R.id.brushTunePanel)
+        val tuneButton = content.findViewById<TextView>(R.id.brushTuneButton)
+        fun setTunePanelVisible(show: Boolean) {
+            tunePanel.visibility = if (show) View.VISIBLE else View.GONE
+            tuneButton.isSelected = show
+        }
+        tuneButton.setOnClickListener { v ->
+            tick(v)
+            setTunePanelVisible(tunePanel.visibility != View.VISIBLE)
+        }
+        // The brush list gets the full height by default; tapping the already active
+        // brush opens the Studio / Tune panel.
+        setTunePanelVisible(false)
+
         adapter.onPresetClick = { preset ->
+            if (preset.id == activePreset.id) {
+                setTunePanelVisible(tunePanel.visibility != View.VISIBLE)
+            }
             applyPreset(preset)
             syncSliders()
         }
