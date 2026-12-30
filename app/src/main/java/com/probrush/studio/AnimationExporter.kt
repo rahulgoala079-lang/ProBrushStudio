@@ -41,6 +41,82 @@ class AnimationExporter(private val context: Context) {
     private var outFile: File? = null
     private var active = false
 
+    // ---- optional audio track (muxed into the exported MP4) --------------------
+    private var audioFile: File? = null
+    private var audioExtractor: MediaExtractor? = null
+    private var audioTrackIndex = -1
+    private var audioSrcTrack = -1
+
+    /** Audio file to mux into the next MP4 export (null = silent). */
+    fun setAudio(file: File?) {
+        audioFile = file
+    }
+
+    private fun prepareAudioTrack(m: MediaMuxer) {
+        val file = audioFile ?: return
+        if (!file.exists()) return
+        try {
+            val extractor = MediaExtractor()
+            extractor.setDataSource(file.absolutePath)
+            var track = -1
+            var format: MediaFormat? = null
+            for (i in 0 until extractor.trackCount) {
+                val f = extractor.getTrackFormat(i)
+                val mime = f.getString(MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("audio/")) {
+                    track = i
+                    format = f
+                    break
+                }
+            }
+            if (track < 0 || format == null) {
+                extractor.release()
+                return
+            }
+            extractor.selectTrack(track)
+            audioSrcTrack = track
+            audioTrackIndex = m.addTrack(format)
+            audioExtractor = extractor
+        } catch (e: Exception) {
+            Log.e(TAG, "audio track prepare failed", e)
+            audioExtractor = null
+            audioTrackIndex = -1
+        }
+    }
+
+    /** Copies every sample of the imported audio file into the muxer. */
+    private fun writeAudioTrack(m: MediaMuxer) {
+        val extractor = audioExtractor ?: return
+        if (audioTrackIndex < 0) return
+        try {
+            val buffer = java.nio.ByteBuffer.allocateDirect(256 * 1024)
+            val info = MediaCodec.BufferInfo()
+            while (true) {
+                val size = extractor.readSampleData(buffer, 0)
+                if (size < 0) break
+                info.offset = 0
+                info.size = size
+                info.presentationTimeUs = extractor.sampleTime
+                info.flags = extractor.sampleFlags
+                m.writeSampleData(audioTrackIndex, buffer, info)
+                extractor.advance()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "audio mux failed", e)
+        }
+    }
+
+    private fun releaseAudio() {
+        try {
+            audioExtractor?.release()
+        } catch (e: Exception) {
+            // ignore
+        }
+        audioExtractor = null
+        audioTrackIndex = -1
+        audioSrcTrack = -1
+    }
+
     // ---- animated GIF (pure Kotlin GifEncoder) ---------------------------------
     private var gifEncoder: GifEncoder? = null
     private var gifStream: FileOutputStream? = null
@@ -130,9 +206,13 @@ class AnimationExporter(private val context: Context) {
             }
             codec = null
             muxer?.let {
-                if (muxerStarted) it.stop()
+                if (muxerStarted) {
+                    writeAudioTrack(it)
+                    it.stop()
+                }
                 it.release()
             }
+            releaseAudio()
             muxer = null
             muxerStarted = false
             val file = outFile
@@ -274,6 +354,8 @@ class AnimationExporter(private val context: Context) {
             if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                 if (!muxerStarted) {
                     trackIndex = m.addTrack(c.outputFormat)
+                    // Optional audio track muxed from the imported audio file.
+                    prepareAudioTrack(m)
                     m.start()
                     muxerStarted = true
                 }

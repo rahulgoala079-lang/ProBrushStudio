@@ -115,6 +115,9 @@
     <string name="anim_mode">Playback Mode</string>
     <string name="anim_export">Export Animation (MP4)</string>
     <string name="anim_export_gif">Export Animated GIF</string>
+    <string name="anim_add_audio">🎵 Add Audio</string>
+    <string name="anim_audio_loaded">Audio track loaded</string>
+    <string name="anim_audio_failed">Could not load that audio file</string>
     <string name="action_export_psd">Export Layered .PSD</string>
     <string name="action_page_assist">Page Assist</string>
     <string name="action_prefs">Prefs</string>

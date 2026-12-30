@@ -56,6 +56,11 @@
         android:text="@string/anim_mode" />
 
     <TextView
+        android:id="@+id/animAudioButton"
+        style="@style/PopoverRow"
+        android:text="@string/anim_add_audio" />
+
+    <TextView
         android:id="@+id/animKeyframeToggle"
         style="@style/PopoverRow"
         android:text="@string/anim_keyframe_mode" />

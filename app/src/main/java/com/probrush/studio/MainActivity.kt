@@ -122,6 +122,17 @@ class MainActivity : ComponentActivity() {
     // Animation Assist (Step 12)
     private val animation = AnimationManager()
     private val keyframes = KeyframeAnimator()
+    private val animationAudio by lazy { AnimationAudioManager(this) }
+
+    private val audioPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            if (animationAudio.load(uri)) {
+                Toast.makeText(this, R.string.anim_audio_loaded, Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, R.string.anim_audio_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     private val customBrushCreator by lazy { CustomBrushCreator(this) }
     private val brushAssetLoader by lazy { BrushAssetLoader(this) }
     private lateinit var quickMenu: QuickMenuView
@@ -1682,6 +1693,7 @@ class MainActivity : ComponentActivity() {
         if (frames.isEmpty()) return
         animation.playing = true
         animPlayButton.text = getString(R.string.anim_pause)
+        if (animationAudio.hasAudio) animationAudio.play(0L)
         animPlayIndex = frames.indexOfFirst { it.isActive }.coerceAtLeast(0)
         animPlayDirection = 1
         canvasView.setOnionSkin(false, 0, 0f)     // no onion skins during playback
@@ -1731,6 +1743,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stopAnimationPlayback() {
+        animationAudio.pause()
         animation.playing = false
         animHandler.removeCallbacksAndMessages(null)
         animPlayButton.text = getString(R.string.anim_play)
@@ -1809,6 +1822,11 @@ class MainActivity : ComponentActivity() {
             animSettingsPopup?.dismiss()
             exportGifAnimation()
         }
+        content.findViewById<TextView>(R.id.animAudioButton).setOnClickListener {
+            animSettingsPopup?.dismiss()
+            audioPicker.launch("audio/*")
+        }
+
         val keyframeToggle = content.findViewById<TextView>(R.id.animKeyframeToggle)
         keyframeToggle.text = (if (animation.keyframeMode) "\u2713  " else "    ") +
             getString(R.string.anim_keyframe_mode)
@@ -1854,6 +1872,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun exportAnimationInternal(gif: Boolean) {
+        if (!gif && animationAudio.hasAudio) animationExporter.setAudio(animationAudio.file())
         if (animExporting) return
         val frames = frameLayers()
         if (frames.isEmpty()) return
