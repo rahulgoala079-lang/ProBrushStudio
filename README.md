@@ -235,6 +235,20 @@ Share dialog at the end.
   and `AnimationExporter` muxes the audio track (MediaExtractor -> MediaMuxer) into the
   exported MP4.
 
+## Gallery Delete All & HUD fixes
+
+- The artwork context menu gains a **Delete All** row (same 48dp row, 20dp red sweep
+  icon) below Delete. It opens the same glass confirmation card with the title
+  "Delete All Artworks?" and the "This will permanently delete all saved projects from
+  your Gallery." message, Cancel (`#2C2C2E`) and a red **Delete All** pill; confirming
+  wipes every folder under `filesDir/projects` and refreshes the grid.
+- The Animation Settings popover is now a ScrollView capped at 60% of the screen height
+  and anchored above the timeline (popup height measured, offset up by that height), with
+  every row on a consistent `#2C2C2E` 12dp pill (`AnimRowPill`).
+- The top toolbar keeps the left tool group inside a HorizontalScrollView while the right
+  group (Stabilizer, Brush, Smudge, Eraser, Layers, Color Disc) is pinned, and icons use
+  30dp boxes with 4dp spacing, so nothing clips off the right edge on narrow screens.
+
 ## Layer Options modal & layer naming
 
 Tapping a layer opens an obsidian glass card (`#F21C1C1E`, 22dp corners, 1dp `#38383C`)
