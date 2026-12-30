@@ -78,6 +78,11 @@
     <string name="anim_hold">Hold Duration</string>
     <string name="anim_delete">Delete Frame</string>
     <string name="anim_hold_title">Hold for how many frames?</string>
+    <string name="frame_pin_background">Static Background</string>
+    <string name="frame_pin_foreground">Static Foreground</string>
+    <string name="frame_clear">Clear Frame</string>
+    <string name="frame_hold_label">Hold Duration  \u00D7%1$d</string>
+    <string name="anim_blend_primary">Blend Primary Frame</string>
     <string name="anim_exporting">Rendering animation…</string>
     <string name="anim_exported">Saved to Movies/ProBrushStudio</string>
     <string name="anim_export_failed">Animation export failed</string>

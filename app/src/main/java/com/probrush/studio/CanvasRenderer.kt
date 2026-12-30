@@ -728,6 +728,9 @@ void main() {
     private var onionEnabled = false
     private var onionFrames = 2
     private var onionOpacity = 1f
+    private var blendPrimary = false
+    private var pinnedBgId = -1
+    private var pinnedFgId = -1
     private var exportFbo = 0
     private var exportTex = 0
     private var exportSize = 0
@@ -2165,21 +2168,25 @@ void main() {
         for (i in 0 until count) {
             val layer = layers.get(i)
             if (layer.isBackground) continue
-            if (onionOn) {
-                val offset = frameIndexOf(layer.id) - activeFrame
-                if (offset != 0) {
-                    val n = kotlin.math.abs(offset)
-                    if (n <= onionFrames && layer.isVisible) {
-                        val base = when (n) {
-                            1 -> 0.35f
-                            2 -> 0.20f
-                            else -> 0.10f
+            if (onionOn && activeFrame >= 0) {
+                val pinned = layer.id == pinnedBgId || layer.id == pinnedFgId
+                if (!pinned) {
+                    val offset = frameIndexOf(layer.id) - activeFrame
+                    if (offset != 0) {
+                        val n = kotlin.math.abs(offset)
+                        if (n <= onionFrames && layer.isVisible) {
+                            val base = when (n) {
+                                1 -> 0.35f
+                                2 -> 0.22f
+                                3 -> 0.13f
+                                else -> 0.08f
+                            }
+                            val tint = if (offset < 0) ONION_PREV_TINT else ONION_NEXT_TINT
+                            drawOnionLayer(dstFbo, layer.texture, tint, base * onionOpacity)
+                            setupCompositeBlend()
                         }
-                        val tint = if (offset < 0) ONION_PREV_TINT else ONION_NEXT_TINT
-                        drawOnionLayer(dstFbo, layer.texture, tint, base * onionOpacity)
-                        setupCompositeBlend()
+                        continue
                     }
-                    continue
                 }
             }
             if (!layer.isVisible) {
@@ -2204,7 +2211,8 @@ void main() {
             )
 
             GLES30.glUniform1i(uBlendMode, layer.blendMode.id)
-            GLES30.glUniform1f(uBlendOpacity, layer.opacity)
+            val primaryFade = if (blendPrimary && onionOn && layer.id == layers.activeLayerId) 0.8f else 1f
+            GLES30.glUniform1f(uBlendOpacity, layer.opacity * primaryFade)
             GLES30.glUniform1i(uBlendClip, if (layer.isClipped) 1 else 0)
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 6)
 
@@ -3282,12 +3290,17 @@ void main() {
     // Animation Assist: onion skinning + frame export
     // =====================================================================
 
-    /** Index of a layer among the paint layers (animation frames), -1 if not a frame. */
+    /**
+     * Index of a layer among the animation frames (paint layers that are not pinned
+     * as a static background / foreground), -1 when the layer is not a frame.
+     */
     private fun frameIndexOf(layerId: Int): Int {
+        if (layerId == pinnedBgId || layerId == pinnedFgId) return -1
         var index = 0
         for (i in 0 until layers.count) {
             val l = layers.get(i)
             if (l.isBackground) continue
+            if (l.id == pinnedBgId || l.id == pinnedFgId) continue
             if (l.id == layerId) return index
             index++
         }
@@ -3295,6 +3308,16 @@ void main() {
     }
 
     private fun activeFrameIndex(): Int = frameIndexOf(layers.activeLayerId)
+
+    /** Pinned static background / foreground frames + the Blend Primary Frame option. */
+    fun setAnimationPins(backgroundId: Int, foregroundId: Int, blend: Boolean) {
+        val changed = pinnedBgId != backgroundId || pinnedFgId != foregroundId ||
+            blendPrimary != blend
+        pinnedBgId = backgroundId
+        pinnedFgId = foregroundId
+        blendPrimary = blend
+        if (changed) compositeDirty = true
+    }
 
     /** Enables / configures onion skinning (disabled during playback). */
     fun setOnionSkin(enabled: Boolean, frames: Int, opacity: Float) {
@@ -3390,9 +3413,21 @@ void main() {
         GLES30.glUniformMatrix4fv(uQuadMatrix, 1, false, unitToNdc, 0)
         GLES30.glUniform2f(uQuadSize, 1f, 1f)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, layer.texture)
         GLES30.glUniform1i(uQuadSampler, 0)
+
+        // Pinned static background first, then the frame, then the pinned foreground.
+        val bgPin = layers.findById(pinnedBgId)
+        if (bgPin != null && !bgPin.isBackground && bgPin.id != layerId) {
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bgPin.texture)
+            drawUnitQuad()
+        }
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, layer.texture)
         drawUnitQuad()
+        val fgPin = layers.findById(pinnedFgId)
+        if (fgPin != null && !fgPin.isBackground && fgPin.id != layerId) {
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fgPin.texture)
+            drawUnitQuad()
+        }
 
         val n = size * size
         val buf = ByteBuffer.allocateDirect(n * 4).order(ByteOrder.nativeOrder())

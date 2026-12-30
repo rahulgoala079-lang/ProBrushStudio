@@ -1010,6 +1010,12 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         requestRender()
     }
 
+    /** Pinned static background / foreground frames + Blend Primary Frame. */
+    fun setAnimationPins(backgroundId: Int, foregroundId: Int, blend: Boolean) {
+        queueEvent { renderer.setAnimationPins(backgroundId, foregroundId, blend) }
+        requestRender()
+    }
+
     /** Renders one animation frame (over the background) at [size] on the GL thread. */
     fun renderFrameForExport(layerId: Int, size: Int, callback: (Bitmap) -> Unit) {
         queueEvent {

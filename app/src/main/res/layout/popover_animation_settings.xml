@@ -46,6 +46,11 @@
         android:layout_height="wrap_content" />
 
     <TextView
+        android:id="@+id/animBlendToggle"
+        style="@style/PopoverRow"
+        android:text="@string/anim_blend_primary" />
+
+    <TextView
         android:id="@+id/animModeButton"
         style="@style/PopoverRow"
         android:text="@string/anim_mode" />

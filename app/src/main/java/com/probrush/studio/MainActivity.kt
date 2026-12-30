@@ -119,6 +119,10 @@ class MainActivity : ComponentActivity() {
     private var animPlayIndex = 0
     private var animPlayDirection = 1
     private var animExporting = false
+    private var animFrameScroll: android.widget.HorizontalScrollView? = null
+    private var frameOptionsPopup: PopupWindow? = null
+    private var animBlendToggle: TextView? = null
+    private var animScrubIndex = -1
     private val textTool = TextToolManager()
     private lateinit var colorDroplet: View
     private lateinit var colorDropBar: View
@@ -521,6 +525,11 @@ class MainActivity : ComponentActivity() {
     private fun handleBackPanel(): Boolean {
         if (animation.playing) {
             stopAnimationPlayback()
+            return true
+        }
+        val framePopup = frameOptionsPopup
+        if (framePopup != null && framePopup.isShowing) {
+            framePopup.dismiss()
             return true
         }
         val animPopup = animSettingsPopup
@@ -1098,6 +1107,38 @@ class MainActivity : ComponentActivity() {
         animPlayButton.setOnClickListener { toggleAnimationPlayback() }
         findViewById<TextView>(R.id.animSettingsButton).setOnClickListener { showAnimationSettings() }
         findViewById<TextView>(R.id.animAddFrame).setOnClickListener { addAnimationFrame() }
+
+        // Finger scrubbing across the frame strip previews frames rapidly.
+        val scroll = findViewById<android.widget.HorizontalScrollView>(R.id.animFrameScroll)
+        animFrameScroll = scroll
+        scroll.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_MOVE && animation.active) {
+                scrubFrameStrip(event.x + scroll.scrollX)
+            }
+            false
+        }
+    }
+
+    /** Switches the active frame to whichever thumbnail is under [contentX]. */
+    private fun scrubFrameStrip(contentX: Float) {
+        if (animation.playing) return
+        val strip = animFrameStrip
+        var index = -1
+        for (i in 0 until strip.childCount) {
+            val child = strip.getChildAt(i)
+            if (contentX >= child.left && contentX <= child.right) {
+                index = i
+                break
+            }
+        }
+        if (index < 0 || index == animScrubIndex) return
+        animScrubIndex = index
+        val layers = stripLayers()
+        if (index < layers.size) {
+            canvasView.setActiveLayer(layers[index].id)
+            applyOnionSkin()
+            rebuildFrameStrip()
+        }
     }
 
     private fun toggleAnimationAssist() {
@@ -1113,20 +1154,31 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Animation frames = the paint layers above the background, bottom to top. */
-    private fun frameLayers(): List<LayerInfo> = currentLayers.filter { !it.isBackground }
+    /** Every paint layer in the timeline strip (pinned frames included). */
+    private fun stripLayers(): List<LayerInfo> = currentLayers.filter { !it.isBackground }
+
+    /** Animation frames = paint layers that are not pinned as static background/foreground. */
+    private fun frameLayers(): List<LayerInfo> = currentLayers.filter {
+        !it.isBackground && it.id != animation.pinnedBackgroundId && it.id != animation.pinnedForegroundId
+    }
 
     private fun rebuildFrameStrip() {
         animFrameStrip.removeAllViews()
-        val frames = frameLayers()
+        val frames = stripLayers()
         val density = resources.displayMetrics.density
         val size = (44f * density).toInt()
         val gap = (6f * density).toInt()
         for (frame in frames) {
-            val view = ImageView(this)
+            val holder = android.widget.FrameLayout(this)
             val lp = LinearLayout.LayoutParams(size, size)
             lp.rightMargin = gap
-            view.layoutParams = lp
+            holder.layoutParams = lp
+
+            val view = ImageView(this)
+            view.layoutParams = android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+            )
             view.scaleType = ImageView.ScaleType.CENTER_CROP
             view.setBackgroundResource(
                 if (frame.isActive) R.drawable.bg_frame_thumb_active
@@ -1135,52 +1187,127 @@ class MainActivity : ComponentActivity() {
             val thumb = animThumbs[frame.id]
             if (thumb != null) view.setImageBitmap(thumb) else view.setImageDrawable(null)
             view.contentDescription = frame.name
-            view.setOnClickListener {
-                if (animation.playing) stopAnimationPlayback()
-                canvasView.setActiveLayer(frame.id)
-                applyOnionSkin()
-                rebuildFrameStrip()
+            holder.addView(view)
+
+            // Hold duration badge (e.g. "x3") when the frame is held for more ticks.
+            val hold = animation.holdFor(frame.id)
+            if (hold > 1) {
+                val badge = TextView(this)
+                badge.text = "\u00D7" + hold
+                badge.textSize = 8f
+                badge.setTextColor(Color.WHITE)
+                badge.setBackgroundColor(Color.parseColor("#CC0A84FF"))
+                badge.setPadding(
+                    (3f * density).toInt(), (1f * density).toInt(),
+                    (3f * density).toInt(), (1f * density).toInt()
+                )
+                val blp = android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                    android.view.Gravity.BOTTOM or android.view.Gravity.END
+                )
+                holder.addView(badge, blp)
             }
-            view.setOnLongClickListener {
-                showFrameMenu(frame)
+
+            holder.setOnClickListener {
+                if (animation.playing) stopAnimationPlayback()
+                if (frame.isActive) {
+                    showFrameOptionsPopover(frame, holder)
+                } else {
+                    canvasView.setActiveLayer(frame.id)
+                    applyOnionSkin()
+                    rebuildFrameStrip()
+                }
+            }
+            holder.setOnLongClickListener {
+                showFrameOptionsPopover(frame, holder)
                 true
             }
-            animFrameStrip.addView(view)
+            animFrameStrip.addView(holder)
         }
     }
 
-    private fun showFrameMenu(frame: LayerInfo) {
-        val items = arrayOf(
-            getString(R.string.anim_duplicate),
-            getString(R.string.anim_hold),
-            getString(R.string.anim_delete)
-        )
-        AlertDialog.Builder(this)
-            .setTitle(frame.name)
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> {
-                        canvasView.duplicateLayer(frame.id)
-                        rebuildFrameStrip()
-                    }
-                    1 -> showHoldDialog(frame)
-                    2 -> {
-                        canvasView.deleteLayer(frame.id)
-                        rebuildFrameStrip()
-                    }
-                }
-            }
-            .show()
-    }
+    /** Procreate frame options: hold duration, pin as background/foreground, duplicate/clear/delete. */
+    private fun showFrameOptionsPopover(frame: LayerInfo, anchor: View) {
+        frameOptionsPopup?.dismiss()
+        val content = layoutInflater.inflate(R.layout.popover_frame_options, null)
+        val title = content.findViewById<TextView>(R.id.frameOptionsTitle)
+        val holdLabel = content.findViewById<TextView>(R.id.frameHoldLabel)
+        val holdSeek = content.findViewById<SeekBar>(R.id.frameHoldSeek)
+        val bgToggle = content.findViewById<TextView>(R.id.frameBgToggle)
+        val fgToggle = content.findViewById<TextView>(R.id.frameFgToggle)
 
-    private fun showHoldDialog(frame: LayerInfo) {
-        val values = (1..10).map { "$it" }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle(R.string.anim_hold_title)
-            .setItems(values) { _, which ->
-                animation.setHold(frame.id, which + 1)
+        title.text = frame.name
+        holdSeek.max = 23
+        holdSeek.progress = (animation.holdFor(frame.id) - 1).coerceIn(0, 23)
+        holdLabel.text = getString(R.string.frame_hold_label, animation.holdFor(frame.id))
+
+        fun refreshToggles() {
+            bgToggle.text = (if (animation.pinnedBackgroundId == frame.id) "\u2713  " else "    ") +
+                getString(R.string.frame_pin_background)
+            fgToggle.text = (if (animation.pinnedForegroundId == frame.id) "\u2713  " else "    ") +
+                getString(R.string.frame_pin_foreground)
+        }
+        refreshToggles()
+
+        holdSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                animation.setHold(frame.id, progress + 1)
+                holdLabel.text = getString(R.string.frame_hold_label, progress + 1)
+                rebuildFrameStrip()
             }
-            .show()
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        bgToggle.setOnClickListener {
+            animation.pinnedBackgroundId =
+                if (animation.pinnedBackgroundId == frame.id) -1 else frame.id
+            if (animation.pinnedForegroundId == frame.id) animation.pinnedForegroundId = -1
+            refreshToggles()
+            applyOnionSkin()
+            rebuildFrameStrip()
+        }
+        fgToggle.setOnClickListener {
+            animation.pinnedForegroundId =
+                if (animation.pinnedForegroundId == frame.id) -1 else frame.id
+            if (animation.pinnedBackgroundId == frame.id) animation.pinnedBackgroundId = -1
+            refreshToggles()
+            applyOnionSkin()
+            rebuildFrameStrip()
+        }
+        content.findViewById<TextView>(R.id.frameDuplicate).setOnClickListener {
+            frameOptionsPopup?.dismiss()
+            canvasView.duplicateLayer(frame.id)
+            rebuildFrameStrip()
+        }
+        content.findViewById<TextView>(R.id.frameClear).setOnClickListener {
+            frameOptionsPopup?.dismiss()
+            canvasView.clearLayer(frame.id)
+            rebuildFrameStrip()
+        }
+        content.findViewById<TextView>(R.id.frameDelete).setOnClickListener {
+            frameOptionsPopup?.dismiss()
+            if (animation.pinnedBackgroundId == frame.id) animation.pinnedBackgroundId = -1
+            if (animation.pinnedForegroundId == frame.id) animation.pinnedForegroundId = -1
+            canvasView.deleteLayer(frame.id)
+            applyOnionSkin()
+            rebuildFrameStrip()
+        }
+
+        val density = resources.displayMetrics.density
+        val popup = PopupWindow(
+            content,
+            (252f * density).toInt(),
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            true
+        )
+        popup.isOutsideTouchable = true
+        popup.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        popup.elevation = 14f * density
+        popup.setOnDismissListener { frameOptionsPopup = null }
+        popup.showAsDropDown(anchor, 0, (4f * density).toInt())
+        frameOptionsPopup = popup
     }
 
     private fun addAnimationFrame() {
@@ -1189,6 +1316,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applyOnionSkin() {
+        canvasView.setAnimationPins(
+            animation.pinnedBackgroundId,
+            animation.pinnedForegroundId,
+            animation.blendPrimary
+        )
         if (!animation.active || animation.playing) {
             canvasView.setOnionSkin(false, 0, 0f)
             return
@@ -1271,10 +1403,10 @@ class MainActivity : ComponentActivity() {
         animOnionOpacityLabel = content.findViewById(R.id.animOnionOpacityLabel)
         animModeButton = content.findViewById(R.id.animModeButton)
 
-        animFpsSeek.max = 29
-        animFpsSeek.progress = (animation.fps - 1).coerceIn(0, 29)
-        animOnionSeek.max = 3
-        animOnionSeek.progress = animation.onionFrames
+        animFpsSeek.max = 59
+        animFpsSeek.progress = (animation.fps - 1).coerceIn(0, 59)
+        animOnionSeek.max = 4
+        animOnionSeek.progress = animation.onionFrames.coerceIn(0, 4)
         animOnionOpacitySeek.max = 100
         animOnionOpacitySeek.progress = (animation.onionOpacity * 100f).roundToInt()
         updateAnimationSettingsLabels()
@@ -1290,7 +1422,7 @@ class MainActivity : ComponentActivity() {
         })
         animOnionSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                animation.onionFrames = progress.coerceIn(0, 3)
+                animation.onionFrames = progress.coerceIn(0, 4)
                 updateAnimationSettingsLabels()
                 applyOnionSkin()
             }
@@ -1312,6 +1444,16 @@ class MainActivity : ComponentActivity() {
             val modes = PlaybackMode.values()
             animation.playbackMode = modes[(animation.playbackMode.ordinal + 1) % modes.size]
             updateAnimationSettingsLabels()
+        }
+        val blendToggle = content.findViewById<TextView>(R.id.animBlendToggle)
+        animBlendToggle = blendToggle
+        blendToggle.text = (if (animation.blendPrimary) "\u2713  " else "    ") +
+            getString(R.string.anim_blend_primary)
+        blendToggle.setOnClickListener {
+            animation.blendPrimary = !animation.blendPrimary
+            blendToggle.text = (if (animation.blendPrimary) "\u2713  " else "    ") +
+                getString(R.string.anim_blend_primary)
+            applyOnionSkin()
         }
         content.findViewById<TextView>(R.id.animExportButton).setOnClickListener {
             animSettingsPopup?.dismiss()
@@ -1379,7 +1521,7 @@ class MainActivity : ComponentActivity() {
             }.start()
             return
         }
-        val hold = holds[index].coerceIn(1, 10)
+        val hold = holds[index].coerceIn(1, 24)
         canvasView.renderFrameForExport(ids[index], AnimationExporter.SIZE) { bitmap ->
             Thread {
                 for (h in 0 until hold) animationExporter.pushFrame(bitmap)
