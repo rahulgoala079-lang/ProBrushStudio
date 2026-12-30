@@ -72,10 +72,16 @@ object BrushPresets {
     const val AIRBRUSHING = "Airbrushing"
     const val LUMINANCE = "Luminance & FX"
     const val MANGA = "Manga & Screentones"
+    const val TEXTURES = "Textures"
+    const val ORGANICS = "Organics & Foliage"
+    const val SPRAYPAINTS = "Spraypaints"
+    const val RETRO = "Retro & Comic"
+    const val WATER = "Water & Elements"
     const val CUSTOM = "Imported / Custom"
 
     val CATEGORIES: List<String> = listOf(
-        SKETCHING, INKING, PAINTING, CALLIGRAPHY, AIRBRUSHING, LUMINANCE, MANGA
+        SKETCHING, INKING, PAINTING, CALLIGRAPHY, AIRBRUSHING, LUMINANCE, MANGA,
+        TEXTURES, ORGANICS, SPRAYPAINTS, RETRO, WATER
     )
 
     private fun brush(
@@ -300,6 +306,195 @@ object BrushPresets {
             size = 100f, opacity = 1f, flow = 0.85f, spacing = 0.16f, hardness = 1f,
             grain = 0f, streamline = 0.25f, taper = 0.05f,
             pressureSize = 0.10f, pressureOpacity = 0.10f
+        )
+    ) + specialtyPresets()
+
+    // ---- 5 specialty categories: 30 new brushes (total 65+) ---------------------
+    private fun specialtyPresets(): List<BrushPreset> = listOf(
+        // Textures (artistic surfaces) -------------------------------------------
+        brush(
+            "tarraleah", "Tarraleah", TEXTURES, BrushTextureKind.WATERCOLOR,
+            size = 70f, opacity = 0.85f, flow = 0.55f, spacing = 0.06f, hardness = 0.25f,
+            scatter = 0.25f, rotationJitter = 1.0f, grain = 0.85f, wetEdge = 0.6f,
+            streamline = 0.30f, taper = 0.15f, pressureSize = 0.45f, pressureOpacity = 0.55f
+        ),
+        brush(
+            "grunge-wall", "Grunge Wall", TEXTURES, BrushTextureKind.CHARCOAL,
+            size = 64f, opacity = 0.90f, flow = 0.50f, spacing = 0.07f, hardness = 0.30f,
+            scatter = 0.35f, rotationJitter = 1.0f, grain = 0.95f,
+            streamline = 0.15f, taper = 0.10f, pressureSize = 0.40f, pressureOpacity = 0.60f
+        ),
+        brush(
+            "old-paper", "Old Paper / Parchment", TEXTURES, BrushTextureKind.PASTEL,
+            size = 60f, opacity = 0.80f, flow = 0.45f, spacing = 0.06f, hardness = 0.20f,
+            scatter = 0.20f, rotationJitter = 0.8f, grain = 0.90f,
+            streamline = 0.20f, taper = 0.10f, pressureSize = 0.35f, pressureOpacity = 0.55f
+        ),
+        brush(
+            "crosshatch-ink", "Crosshatch Ink", TEXTURES, BrushTextureKind.DRY_INK,
+            size = 22f, opacity = 0.95f, flow = 0.75f, spacing = 0.05f, hardness = 0.80f,
+            angle = 0.5f, grain = 0.55f, streamline = 0.25f, taper = 0.30f,
+            pressureSize = 0.40f, pressureOpacity = 0.50f
+        ),
+        brush(
+            "dotted-stipple", "Dotted Stipple", TEXTURES, BrushTextureKind.SPRAY,
+            size = 40f, opacity = 0.90f, flow = 0.60f, spacing = 0.10f, hardness = 0.60f,
+            scatter = 0.65f, rotationJitter = 1.0f, grain = 0.30f,
+            streamline = 0.10f, taper = 0.05f, pressureSize = 0.30f, pressureOpacity = 0.70f
+        ),
+        brush(
+            "woodgrain", "Woodgrain", TEXTURES, BrushTextureKind.BRISTLE,
+            size = 56f, opacity = 0.85f, flow = 0.50f, spacing = 0.05f, hardness = 0.40f,
+            grain = 0.80f, streamline = 0.35f, taper = 0.10f,
+            pressureSize = 0.35f, pressureOpacity = 0.50f
+        ),
+        brush(
+            "noise-sand", "Noise Sand", TEXTURES, BrushTextureKind.CHARCOAL,
+            size = 46f, opacity = 0.85f, flow = 0.55f, spacing = 0.05f, hardness = 0.50f,
+            scatter = 0.30f, rotationJitter = 1.0f, grain = 1.0f,
+            streamline = 0.10f, taper = 0.05f, pressureSize = 0.30f, pressureOpacity = 0.60f
+        ),
+        // Organics & Foliage -----------------------------------------------------
+        brush(
+            "fern-leaf", "Fern Leaf", ORGANICS, BrushTextureKind.CHISEL,
+            size = 80f, opacity = 0.95f, flow = 0.70f, spacing = 0.12f, hardness = 0.70f,
+            scatter = 0.15f, rotationJitter = 0.5f, grain = 0.35f,
+            streamline = 0.40f, taper = 0.20f, pressureSize = 0.40f, pressureOpacity = 0.40f
+        ),
+        brush(
+            "grass-blades", "Grass Blades", ORGANICS, BrushTextureKind.BRISTLE,
+            size = 52f, opacity = 0.95f, flow = 0.70f, spacing = 0.14f, hardness = 0.65f,
+            scatter = 0.50f, rotationJitter = 1.0f, grain = 0.30f,
+            streamline = 0.20f, taper = 0.30f, pressureSize = 0.45f, pressureOpacity = 0.45f
+        ),
+        brush(
+            "tree-foliage", "Tree Foliage / Canopy", ORGANICS, BrushTextureKind.BOKEH,
+            size = 96f, opacity = 0.90f, flow = 0.60f, spacing = 0.18f, hardness = 0.55f,
+            scatter = 0.60f, rotationJitter = 1.0f, grain = 0.40f,
+            streamline = 0.15f, taper = 0.10f, pressureSize = 0.40f, pressureOpacity = 0.55f
+        ),
+        brush(
+            "pine-needles", "Pine Needles", ORGANICS, BrushTextureKind.DRY_INK,
+            size = 58f, opacity = 0.95f, flow = 0.70f, spacing = 0.10f, hardness = 0.70f,
+            scatter = 0.30f, rotationJitter = 1.0f, grain = 0.45f,
+            streamline = 0.25f, taper = 0.25f, pressureSize = 0.40f, pressureOpacity = 0.45f
+        ),
+        brush(
+            "snowflakes-dust", "Snowflakes / Dust", ORGANICS, BrushTextureKind.SPRAY,
+            size = 44f, opacity = 0.90f, flow = 0.65f, spacing = 0.14f, hardness = 0.75f,
+            scatter = 0.80f, rotationJitter = 1.0f, grain = 0.20f,
+            streamline = 0.05f, taper = 0.05f, pressureSize = 0.50f, pressureOpacity = 0.50f
+        ),
+        brush(
+            "rain-streaks", "Rain Streaks", ORGANICS, BrushTextureKind.AIRBRUSH,
+            size = 34f, opacity = 0.70f, flow = 0.45f, spacing = 0.06f, hardness = 0.35f,
+            angle = 1.2f, grain = 0.25f, streamline = 0.55f, taper = 0.35f,
+            pressureSize = 0.30f, pressureOpacity = 0.45f
+        ),
+        brush(
+            "flower-petals", "Flower Petals", ORGANICS, BrushTextureKind.WATERCOLOR,
+            size = 72f, opacity = 0.90f, flow = 0.60f, spacing = 0.16f, hardness = 0.50f,
+            scatter = 0.55f, rotationJitter = 1.0f, grain = 0.30f, wetEdge = 0.30f,
+            streamline = 0.15f, taper = 0.15f, pressureSize = 0.45f, pressureOpacity = 0.50f
+        ),
+        // Spraypaints ------------------------------------------------------------
+        brush(
+            "medium-nozzle-spray", "Medium Nozzle Spray", SPRAYPAINTS, BrushTextureKind.NOZZLE,
+            size = 44f, opacity = 0.90f, flow = 0.70f, spacing = 0.05f, hardness = 0.55f,
+            scatter = 0.45f, grain = 0.35f, streamline = 0.20f, taper = 0.05f,
+            pressureSize = 0.30f, pressureOpacity = 0.60f
+        ),
+        brush(
+            "fat-nozzle-drip", "Fat Nozzle Drip", SPRAYPAINTS, BrushTextureKind.NOZZLE,
+            size = 80f, opacity = 1.0f, flow = 0.85f, spacing = 0.05f, hardness = 0.75f,
+            scatter = 0.25f, grain = 0.20f, streamline = 0.35f, taper = 0.10f,
+            pressureSize = 0.25f, pressureOpacity = 0.50f
+        ),
+        brush(
+            "flicks-splatters", "Flicks & Splatters", SPRAYPAINTS, BrushTextureKind.SPRAY,
+            size = 52f, opacity = 1.0f, flow = 0.80f, spacing = 0.22f, hardness = 0.80f,
+            scatter = 0.90f, rotationJitter = 1.0f, grain = 0.20f,
+            streamline = 0.05f, taper = 0.05f, pressureSize = 0.50f, pressureOpacity = 0.60f
+        ),
+        brush(
+            "fine-mist", "Fine Mist", SPRAYPAINTS, BrushTextureKind.HARD_AIR,
+            size = 60f, opacity = 0.55f, flow = 0.30f, spacing = 0.04f, hardness = 0.15f,
+            grain = 0.45f, streamline = 0.20f, taper = 0.05f,
+            pressureSize = 0.25f, pressureOpacity = 0.60f
+        ),
+        brush(
+            "spatter-scatter", "Spatter Scatter", SPRAYPAINTS, BrushTextureKind.SPRAY,
+            size = 70f, opacity = 0.95f, flow = 0.70f, spacing = 0.26f, hardness = 0.70f,
+            scatter = 1.0f, rotationJitter = 1.0f, grain = 0.25f,
+            streamline = 0.05f, taper = 0.05f, pressureSize = 0.50f, pressureOpacity = 0.60f
+        ),
+        // Retro & Comic ----------------------------------------------------------
+        brush(
+            "comic-halftone", "60s Comic Halftone", RETRO, BrushTextureKind.NOZZLE,
+            size = 64f, opacity = 1.0f, flow = 0.85f, spacing = 0.14f, hardness = 0.90f,
+            grain = 0.10f, streamline = 0.20f, taper = 0.05f,
+            pressureSize = 0.20f, pressureOpacity = 0.40f
+        ),
+        brush(
+            "newsprint-wash", "Newsprint Wash", RETRO, BrushTextureKind.PASTEL,
+            size = 58f, opacity = 0.80f, flow = 0.45f, spacing = 0.07f, hardness = 0.30f,
+            scatter = 0.25f, rotationJitter = 0.8f, grain = 0.85f,
+            streamline = 0.25f, taper = 0.10f, pressureSize = 0.35f, pressureOpacity = 0.55f
+        ),
+        brush(
+            "vhs-scanlines", "VHS Scanlines", RETRO, BrushTextureKind.FLAT,
+            size = 40f, opacity = 0.85f, flow = 0.60f, spacing = 0.05f, hardness = 0.70f,
+            angle = 0f, grain = 0.40f, streamline = 0.30f, taper = 0.05f,
+            pressureSize = 0.30f, pressureOpacity = 0.50f
+        ),
+        brush(
+            "distressed-stamp", "Distressed Stamp", RETRO, BrushTextureKind.DRY_INK,
+            size = 68f, opacity = 0.90f, flow = 0.60f, spacing = 0.09f, hardness = 0.60f,
+            scatter = 0.30f, rotationJitter = 0.6f, grain = 0.80f,
+            streamline = 0.25f, taper = 0.10f, pressureSize = 0.35f, pressureOpacity = 0.55f
+        ),
+        brush(
+            "chalkboard-dust", "Chalkboard Dust", RETRO, BrushTextureKind.PASTEL,
+            size = 46f, opacity = 0.85f, flow = 0.50f, spacing = 0.06f, hardness = 0.45f,
+            scatter = 0.35f, rotationJitter = 1.0f, grain = 0.90f,
+            streamline = 0.15f, taper = 0.10f, pressureSize = 0.35f, pressureOpacity = 0.60f
+        ),
+        // Water & Elements -------------------------------------------------------
+        brush(
+            "ocean-ripples", "Ocean Ripples", WATER, BrushTextureKind.WATERCOLOR,
+            size = 72f, opacity = 0.80f, flow = 0.50f, spacing = 0.07f, hardness = 0.30f,
+            grain = 0.55f, wetEdge = 0.45f, streamline = 0.40f, taper = 0.10f,
+            pressureSize = 0.40f, pressureOpacity = 0.50f
+        ),
+        brush(
+            "billowing-clouds", "Billowing Clouds", WATER, BrushTextureKind.SMOKE,
+            size = 120f, opacity = 0.60f, flow = 0.35f, spacing = 0.14f, hardness = 0.12f,
+            scatter = 0.55f, rotationJitter = 1.0f, grain = 0.45f,
+            streamline = 0.15f, taper = 0.10f, pressureSize = 0.35f, pressureOpacity = 0.65f
+        ),
+        brush(
+            "flame-ember", "Flame / Ember", WATER, BrushTextureKind.GLOW,
+            size = 60f, opacity = 0.85f, flow = 0.55f, spacing = 0.08f, hardness = 0.30f,
+            scatter = 0.35f, rotationJitter = 1.0f, grain = 0.35f,
+            streamline = 0.30f, taper = 0.35f, pressureSize = 0.45f, pressureOpacity = 0.60f
+        ),
+        brush(
+            "lightning-crackle", "Lightning / Crackle", WATER, BrushTextureKind.GLOW,
+            size = 30f, opacity = 0.95f, flow = 0.70f, spacing = 0.10f, hardness = 0.85f,
+            scatter = 0.45f, rotationJitter = 1.0f, grain = 0.20f,
+            streamline = 0.20f, taper = 0.30f, pressureSize = 0.35f, pressureOpacity = 0.50f
+        ),
+        brush(
+            "starfield-galaxy", "Starfield / Galaxy", WATER, BrushTextureKind.BOKEH,
+            size = 74f, opacity = 0.90f, flow = 0.60f, spacing = 0.20f, hardness = 0.60f,
+            scatter = 0.95f, rotationJitter = 1.0f, grain = 0.20f,
+            streamline = 0.05f, taper = 0.05f, pressureSize = 0.50f, pressureOpacity = 0.60f
+        ),
+        brush(
+            "bubbles", "Bubbles", WATER, BrushTextureKind.BOKEH,
+            size = 66f, opacity = 0.70f, flow = 0.55f, spacing = 0.22f, hardness = 0.45f,
+            scatter = 0.70f, rotationJitter = 1.0f, grain = 0.30f,
+            streamline = 0.10f, taper = 0.05f, pressureSize = 0.55f, pressureOpacity = 0.50f
         )
     )
 

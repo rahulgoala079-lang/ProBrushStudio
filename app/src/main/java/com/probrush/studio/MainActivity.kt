@@ -1091,14 +1091,19 @@ class MainActivity : ComponentActivity() {
         val column = content.findViewById<LinearLayout>(R.id.brushCategoryColumn)
         val density0 = resources.displayMetrics.density
         val categoryIcons = intArrayOf(
-            R.drawable.ic_cat_sketch,
-            R.drawable.ic_cat_ink,
-            R.drawable.ic_cat_paint,
-            R.drawable.ic_cat_calligraphy,
-            R.drawable.ic_cat_airbrush,
-            R.drawable.ic_cat_fx,
-            R.drawable.ic_cat_manga,
-            R.drawable.ic_cat_custom
+            R.drawable.ic_cat_sketch,       // Sketching
+            R.drawable.ic_cat_ink,          // Inking
+            R.drawable.ic_cat_paint,        // Painting
+            R.drawable.ic_cat_calligraphy,  // Calligraphy
+            R.drawable.ic_cat_airbrush,     // Airbrushing
+            R.drawable.ic_cat_fx,           // Luminance & FX
+            R.drawable.ic_cat_manga,        // Manga & Screentones
+            R.drawable.ic_cat_textures,     // Textures
+            R.drawable.ic_cat_organics,     // Organics & Foliage
+            R.drawable.ic_cat_spray,        // Spraypaints
+            R.drawable.ic_cat_retro,        // Retro & Comic
+            R.drawable.ic_cat_water,        // Water & Elements
+            R.drawable.ic_cat_custom        // Imported / Custom
         )
         val categories = BrushPresets.CATEGORIES + BrushPresets.CUSTOM
         val tabs = ArrayList<TextView>()
