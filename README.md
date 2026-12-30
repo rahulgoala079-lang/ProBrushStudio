@@ -56,6 +56,8 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `AnimationExporter.kt` | Streaming 1080p H.264 animation encoder (MediaCodec + MediaMuxer) |
 | `ProcreateSpringAnimator.kt` | AndroidX SpringAnimation helpers: popover morphs, slides, button bounce |
 | `AnimationTimelineView.kt` | Custom frame strip: spring selection ring, hold badge, finger scrubbing |
+| `CurvesView.kt` | Interactive 256-step RGB tone curve editor (RGB / R / G / B channels) |
+| `MeshWarpRenderer.kt` | 4x4 (16-point) triangle-mesh warp for Distort / Warp transforms |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
 | `ProSlider.kt` | Vertical Procreate slider (tapered thumb) for size and opacity |
@@ -181,6 +183,22 @@ Share dialog at the end.
   pinch-scales / rotates with two; ✓ rasterises it onto the layer, ✕ removes it.
 - **First launch** — when the gallery is empty, "Artwork 1" (2048×2048, white) is
   created automatically so the app never opens to a blank gallery.
+
+## Step 13: tone curves, GPU filters, distort & mesh warp
+
+- **Curves** (Adjustments) — a bottom card with an interactive tone-curve graph and
+  RGB / R / G / B channel tabs; up to 5 draggable control points per channel, tapped
+  onto the diagonal. The curve is baked into a 256x1 `GL_RGBA8` lookup texture and the
+  `CURVES_FRAGMENT_SHADER` maps every pixel through it live.
+- **Gradient Map** — luminance → 3-stop palette (Cyberpunk Neon, Golden Sunset,
+  Vintage Sepia, Emerald Matrix, Crimson Noir, Arctic Ice) with an Intensity slider.
+- **Chromatic Aberration** — radial RGB split with Displace and Falloff sliders.
+- **Comic Halftone** — anti-aliased comic dots with Dot Size and Contrast sliders.
+- All four reuse the non-destructive adjustment session (Before/After, Reset, Cancel,
+  Apply) and the same 256-LUT / shader pipeline.
+- **Transform bar modes**: `Uniform`, `Distort` (drag the 4 bounding-box corners
+  independently) and `Warp` (4x4 / 16-point mesh — drag any intersection). The floating
+  selection is drawn through `MeshWarpRenderer` as an 18-triangle mesh.
 
 ## Motion system
 
