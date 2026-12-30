@@ -63,6 +63,8 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `Model3DViewer.kt` | Cook-Torrance GGX viewer, raycast UV painting, orbit camera |
 | `GifEncoder.kt` | Pure Kotlin GIF89a encoder (LZW, NETSCAPE loop, 256-colour cube) |
 | `KeyframeAnimator.kt` | Translation / Scale / Rotation / Opacity keyframe tweening |
+| `CustomBrushCreator.kt` | PNG stamp brush creator, saves under Imported / Custom |
+| `PsdExporter.kt` | Pure Kotlin layered .PSD writer (RLE, blend keys, composite) |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
 | `ProSlider.kt` | Vertical Procreate slider (tapered thumb) for size and opacity |
@@ -188,6 +190,28 @@ Share dialog at the end.
   pinch-scales / rotates with two; ✓ rasterises it onto the layer, ✕ removes it.
 - **First launch** — when the gallery is empty, "Artwork 1" (2048×2048, white) is
   created automatically so the app never opens to a blank gallery.
+
+## Step 14: custom brushes, layer groups & masks, PSD export
+
+- **Custom brush creator** — the `+` button at the top of the Brush Library opens a
+  Brush Studio dialog: import a PNG or capture the current selection (converted to a
+  256x256 high-contrast grayscale stamp), pick a grain (Smooth, Canvas, Paper, Noise,
+  Halftone), then tune name, Spacing, Scatter, Rotation Jitter, Streamline and Size
+  Taper with a live test pad. Saved brushes live in `filesDir/custom_brushes/` under the
+  new **Imported / Custom** category.
+- **Layer groups** — Layer Options ▸ Group puts a layer into a folder with the layer
+  below it; the drawer shows a Group header with an expand/collapse arrow (long-press
+  toggles the folder's visibility). While Animation Assist is on, a group is composited
+  as a single animation frame.
+- **Non-destructive layer masks** — Layer Options ▸ Add Mask attaches a 2048x2048 mask
+  FBO initialised to white. "Paint on Mask" routes brush strokes into it as greyscale
+  (black hides, white restores, grey is semi-transparent) and the blend shader applies
+  `finalAlpha = layerAlpha * maskLuminance` at composite time.
+- **Export Layered .PSD** (Wrench) writes a spec-compliant Photoshop file in pure
+  Kotlin: `8BPS` header, RGB 8-bit, one record per layer (bounds, name, opacity,
+  visibility, blend key `norm`/`mul `/`scrn`/`over`/`lddg`/`div `, PackBits RLE R/G/B/A
+  channels) plus a flattened RLE composite, saved to `Documents/ProBrushStudio` with a
+  Share dialog.
 
 ## Animated GIF export & keyframe tweening
 
