@@ -187,7 +187,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         const val MODE_SELECT_DRAFT = 6
         const val MODE_SELECT_TRANSFORM = 7
         const val MODE_LIQUIFY = 8
-        const val QUICK_SHAPE_HOLD_MS = 400L
+        const val QUICK_SHAPE_HOLD_MS = 350L
         const val MAX_STROKE_POINTS = 4000
 
         const val TAP_TIMEOUT_MS = 350L
@@ -344,6 +344,8 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     private var shapeStartY = 0f
     private var shapeEndX = 0f
     private var shapeEndY = 0f
+    private var shapeCtrlX = 0f
+    private var shapeCtrlY = 0f
     private var angleSnapActive = false
 
     private val quickShapeRunnable = Runnable {
@@ -667,7 +669,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         if (mode == MODE_SHAPE_EDIT) {
             // Second finger while editing a QuickShape line: snap the angle to 15 degrees.
             angleSnapActive = true
-            redrawShapeLine()
+            if (shapeKind == QuickShapeKind.LINE) redrawShapeLine() else if (shapeKind == QuickShapeKind.ARC) redrawShapeArc()
             return
         }
 
@@ -735,6 +737,11 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
                     shapeEndX = canvasPoint[0]
                     shapeEndY = canvasPoint[1]
                     redrawShapeLine()
+                } else if (shapeKind == QuickShapeKind.ARC) {
+                    camera.screenToCanvas(event.x, event.y, canvasPoint)
+                    shapeEndX = canvasPoint[0]
+                    shapeEndY = canvasPoint[1]
+                    redrawShapeArc()
                 }
             }
         }
@@ -762,11 +769,33 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         shapeEndY = pts[(n - 1) * 2 + 1]
         mode = MODE_SHAPE_EDIT
 
+        if (result.kind == QuickShapeKind.ARC) {
+            // Control point so the live Bezier passes through the bulge point.
+            val mid = (result.count / 2) * 2
+            shapeCtrlX = 2f * result.points[mid] - 0.5f * (shapeStartX + shapeEndX)
+            shapeCtrlY = 2f * result.points[mid + 1] - 0.5f * (shapeStartY + shapeEndY)
+        }
         if (result.kind == QuickShapeKind.LINE) {
             redrawShapeLine()
         } else {
             drawShape(result)
         }
+        requestRender()
+    }
+
+    /** Redraws the QuickShape arc (quadratic Bezier) to the current finger position. */
+    private fun redrawShapeArc() {
+        val samples = 32
+        val curve = QuickShapeDetector.sampleBezier(
+            shapeStartX, shapeStartY, shapeCtrlX, shapeCtrlY, shapeEndX, shapeEndY, samples
+        )
+        queueEvent { renderer.quickShapeRestore() }
+        interpolator.bypassStabilizer = true
+        interpolator.begin(curve[0], curve[1], 0.9f)
+        for (i in 1..samples) {
+            interpolator.addPoint(curve[i * 2], curve[i * 2 + 1], 0.9f)
+        }
+        interpolator.end()
         requestRender()
     }
 

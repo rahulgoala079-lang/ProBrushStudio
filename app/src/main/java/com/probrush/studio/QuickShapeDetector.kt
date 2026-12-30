@@ -10,6 +10,7 @@ import kotlin.math.sin
 /** Shapes QuickShape can recognise. */
 enum class QuickShapeKind(val banner: String) {
     LINE("Line Created"),
+    ARC("Arc Created"),
     CIRCLE("Circle Created"),
     ELLIPSE("Ellipse Created"),
     RECTANGLE("Rectangle Created"),
@@ -88,6 +89,45 @@ object QuickShapeDetector {
             }
         }
 
+        // ---- smooth arc (quadratic Bezier through the bulge) --------------------
+        if (chord > diag * 0.30f && path < chord * 3.2f) {
+            val dx = x1 - x0
+            val dy = y1 - y0
+            var maxDev = 0f
+            var maxIdx = -1
+            for (i in 0 until n) {
+                val cross = ((pts[i * 2] - x0) * dy - (pts[i * 2 + 1] - y0) * dx) / chord
+                if (abs(cross) > abs(maxDev)) {
+                    maxDev = cross
+                    maxIdx = i
+                }
+            }
+            val bulge = abs(maxDev)
+            if (maxIdx > 0 && bulge > max(6f, chord * 0.08f)) {
+                // Every point must bend to the same side of the chord.
+                var sameSide = true
+                for (i in 0 until n) {
+                    val cross = ((pts[i * 2] - x0) * dy - (pts[i * 2 + 1] - y0) * dx) / chord
+                    if (cross * maxDev < -bulge * 0.15f) {
+                        sameSide = false
+                        break
+                    }
+                }
+                if (sameSide) {
+                    // Control point so the curve passes through the bulge point.
+                    val mx = pts[maxIdx * 2]
+                    val my = pts[maxIdx * 2 + 1]
+                    val cx = 2f * mx - 0.5f * (x0 + x1)
+                    val cy = 2f * my - 0.5f * (y0 + y1)
+                    val samples = 32
+                    val curve = sampleBezier(x0, y0, cx, cy, x1, y1, samples)
+                    if (rmsDistance(pts, n, curve, samples + 1) < bulge * 0.6f) {
+                        return QuickShapeResult(QuickShapeKind.ARC, curve, samples + 1)
+                    }
+                }
+            }
+        }
+
         // ---- closed shape ------------------------------------------------------
         if (chord < diag * 0.30f) {
             val corners = findCorners(pts, n)
@@ -105,6 +145,39 @@ object QuickShapeDetector {
         }
 
         return null
+    }
+
+    /** Samples the quadratic Bezier P0 -> C -> P1 into [samples + 1] points. */
+    fun sampleBezier(
+        x0: Float, y0: Float, cx: Float, cy: Float, x1: Float, y1: Float, samples: Int
+    ): FloatArray {
+        val out = FloatArray((samples + 1) * 2)
+        for (i in 0..samples) {
+            val t = i / samples.toFloat()
+            val u = 1f - t
+            out[i * 2] = u * u * x0 + 2f * u * t * cx + t * t * x1
+            out[i * 2 + 1] = u * u * y0 + 2f * u * t * cy + t * t * y1
+        }
+        return out
+    }
+
+    /** Mean distance between the raw stroke and the fitted curve. */
+    private fun rmsDistance(pts: FloatArray, n: Int, curve: FloatArray, curveCount: Int): Float {
+        var sum = 0f
+        var count = 0
+        for (i in 0 until n) {
+            val px = pts[i * 2]
+            val py = pts[i * 2 + 1]
+            var best = Float.MAX_VALUE
+            for (c in 0 until curveCount) {
+                val d = hypot(px - curve[c * 2], py - curve[c * 2 + 1])
+                if (d < best) best = d
+            }
+            sum += best * best
+            count++
+        }
+        if (count == 0) return 0f
+        return kotlin.math.sqrt(sum / count)
     }
 
     // ---------------------------------------------------------------- shapes
