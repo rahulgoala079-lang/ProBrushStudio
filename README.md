@@ -40,6 +40,8 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `ExportManager.kt` | PNG export through MediaStore (scoped storage) + share sheet |
 | `QuickShapeDetector.kt` | Recognises a held stroke as line / circle / ellipse / rectangle / triangle |
 | `SymmetryManager.kt` | Symmetry mode, mirror transforms and the guide-line geometry |
+| `SelectionManager.kt` | Selection polygon, bounds, transform state and hit testing |
+| `SelectionOverlayView.kt` | Marching ants, transform bounding box, 8 handles + rotation handle |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
 | `ProSlider.kt` | Vertical Procreate slider (tapered thumb) for size and opacity |
@@ -125,6 +127,33 @@ instances (mirrored or rotated about the canvas centre) before the single instan
 draw call, so all copies render together. The guide lines are a screen-space overlay
 (`#8038BDF8`, drawn with a tiny line shader over the viewport) — they never touch the
 layer FBOs or the exported PNG.
+
+## Selection & Transform
+
+The Selection icon (dashed square, left of the toolbar) switches to `ToolMode.SELECTION`
+and shows the bottom pill: **Lasso**, **Rect**, **Select All**. The marquee is drawn on
+the overlay with animated marching ants (`#38BDF8` + white dashes).
+
+On release the polygon is rasterised into a mask with the **stencil buffer** (even-odd
+fan), the masked pixels are lifted from the active layer into `selTex`
+(`layer * mask`) and erased from the layer. The blue bounding box then floats with 8
+resize handles + a rotation handle: drag inside to move, a handle to scale, the top
+handle to rotate, or pinch/twist with two fingers. The bottom action bar offers
+**Flip H / Flip V / Duplicate / Cut / ✓ Apply / ✕ Cancel**. Apply bakes the transformed
+texture back into the layer (the undo snapshot was pushed when the pixels were lifted);
+Cancel restores the layer and drops the entry.
+
+## Back button & drawer
+
+`MainActivity` extends `ComponentActivity` and registers an `OnBackPressedCallback`
+on `OnBackPressedDispatcher` (the single AndroidX dependency). Back closes whatever is
+open — an active selection/transform, the layer options dialog, the colour / brush
+library / canvas-actions popovers, or the layers drawer — and only exits the app on a
+double back press ("Press back again to exit").
+
+The layers drawer has a ✕ button in its header, a dimmed scrim behind it that closes
+the drawer on tap, and the panel itself is clickable/focusable so touches never leak
+through to the canvas.
 
 ## UI (Procreate-style)
 
