@@ -544,8 +544,6 @@ void main() {
             val idx = mesh.indices
             val pos = mesh.positions
             var bestT = Float.MAX_VALUE
-            var bestU = 0f
-            var bestV = 0f
             var bestTri = -1
             var bestB1 = 0f
             var bestB2 = 0f
@@ -597,8 +595,8 @@ void main() {
             val ib = idx[bestTri + 1].toInt()
             val ic = idx[bestTri + 2].toInt()
             val w0 = 1f - bestB1 - bestB2
-            bestU = mesh.uvs[ia * 2] * w0 + mesh.uvs[ib * 2] * bestB1 + mesh.uvs[ic * 2] * bestB2
-            bestV = mesh.uvs[ia * 2 + 1] * w0 + mesh.uvs[ib * 2 + 1] * bestB1 +
+            val bestU = mesh.uvs[ia * 2] * w0 + mesh.uvs[ib * 2] * bestB1 + mesh.uvs[ic * 2] * bestB2
+            val bestV = mesh.uvs[ia * 2 + 1] * w0 + mesh.uvs[ib * 2 + 1] * bestB1 +
                 mesh.uvs[ic * 2 + 1] * bestB2
             return floatArrayOf(bestU.coerceIn(0f, 1f), bestV.coerceIn(0f, 1f))
         }
