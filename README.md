@@ -235,6 +235,16 @@ Share dialog at the end.
   and `AnimationExporter` muxes the audio track (MediaExtractor -> MediaMuxer) into the
   exported MP4.
 
+## Layer Options modal & layer naming
+
+Tapping a layer opens an obsidian glass card (`#F21C1C1E`, 22dp corners, 1dp `#38383C`)
+that springs in from 0.85 to 1.0 instead of the old grey `AlertDialog`. The actions sit
+in a balanced two-column grid — Move Up | Move Down, Drawing Assist | Add Mask,
+Group | Merge Down, Duplicate | Clear — with a full-width crimson Delete Layer pill and
+a full-width blue **Done** pill, so nothing clips off the screen. New layers get unique
+sequential names (`Layer 2`, `Layer 3`, ...) instead of repeating `Layer 1`, and the
+drawer thumbnails are composited over a light checkerboard so black ink stays visible.
+
 ## Gallery: card taps & Select mode
 
 Tapping an artwork card (or its thumbnail) opens the project straight away: the adapter
