@@ -21,6 +21,11 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <com.probrush.studio.SelectionOverlayView
+        android:id="@+id/selectionOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
     <!-- Edge-to-edge translucent obsidian toolbar: 44dp, never overlaps (scrolls if narrow) -->
     <HorizontalScrollView
         android:id="@+id/topBar"
@@ -171,6 +176,87 @@
         android:textStyle="bold"
         android:visibility="invisible" />
 
+    <!-- Bottom selection-mode pill (Lasso / Rect / Select All) -->
+    <LinearLayout
+        android:id="@+id/selectionBar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="18dp"
+        android:background="@drawable/bg_panel"
+        android:orientation="horizontal"
+        android:padding="4dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/selectionLassoButton"
+            style="@style/TopButton"
+            android:text="@string/selection_lasso" />
+
+        <TextView
+            android:id="@+id/selectionRectButton"
+            style="@style/TopButton"
+            android:text="@string/selection_rect" />
+
+        <TextView
+            android:id="@+id/selectionAllButton"
+            style="@style/TopButton"
+            android:text="@string/selection_all" />
+    </LinearLayout>
+
+    <!-- Bottom transform action bar while a selection is being transformed -->
+    <LinearLayout
+        android:id="@+id/transformBar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="18dp"
+        android:background="@drawable/bg_panel"
+        android:orientation="horizontal"
+        android:padding="4dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/transformFlipH"
+            style="@style/TopButton"
+            android:text="@string/transform_flip_h" />
+
+        <TextView
+            android:id="@+id/transformFlipV"
+            style="@style/TopButton"
+            android:text="@string/transform_flip_v" />
+
+        <TextView
+            android:id="@+id/transformDuplicate"
+            style="@style/TopButton"
+            android:text="@string/transform_duplicate" />
+
+        <TextView
+            android:id="@+id/transformCut"
+            style="@style/TopButton"
+            android:text="@string/transform_cut" />
+
+        <TextView
+            android:id="@+id/transformApply"
+            style="@style/TopButton"
+            android:text="@string/transform_apply" />
+
+        <TextView
+            android:id="@+id/transformCancel"
+            style="@style/TopButton"
+            android:text="@string/transform_cancel" />
+    </LinearLayout>
+
+    <!-- Dimmed scrim behind the layers drawer: tap to close, blocks the canvas -->
+    <View
+        android:id="@+id/drawerScrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#99000000"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
+
     <!-- Slide-over layers drawer (right side) -->
     <LinearLayout
         android:id="@+id/layersDrawer"
@@ -178,6 +264,8 @@
         android:layout_height="match_parent"
         android:layout_gravity="end"
         android:background="@drawable/bg_drawer"
+        android:clickable="true"
+        android:focusable="true"
         android:orientation="vertical"
         android:paddingTop="14dp"
         android:paddingBottom="10dp"
@@ -205,6 +293,19 @@
                 android:id="@+id/addLayerButton"
                 style="@style/TopButton"
                 android:text="@string/layer_add" />
+
+            <TextView
+                android:id="@+id/closeDrawerButton"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_close_button"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="@string/drawer_close"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
         </LinearLayout>
 
         <ListView

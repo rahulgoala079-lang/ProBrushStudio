@@ -190,6 +190,40 @@ void main() {
 }
 """
 
+        // ---- selection: flat white fill (stencil mask) -------------------------
+        private const val FLAT_FRAGMENT_SHADER = """#version 300 es
+precision mediump float;
+out vec4 fragColor;
+void main() {
+    fragColor = vec4(1.0);
+}
+"""
+
+        // ---- selection: lift layer * mask into the floating selection texture ----
+        private const val SEL_LIFT_FRAGMENT_SHADER = """#version 300 es
+precision mediump float;
+in vec2 vUv;
+uniform sampler2D uLayer;
+uniform sampler2D uMask;
+out vec4 fragColor;
+void main() {
+    vec4 c = texture(uLayer, vUv);
+    float m = texture(uMask, vUv).a;
+    fragColor = c * m;
+}
+"""
+
+        // ---- selection: erase the lifted pixels from the layer ------------------
+        private const val SEL_ERASE_FRAGMENT_SHADER = """#version 300 es
+precision mediump float;
+in vec2 vUv;
+uniform sampler2D uMask;
+out vec4 fragColor;
+void main() {
+    fragColor = vec4(0.0, 0.0, 0.0, texture(uMask, vUv).a);
+}
+"""
+
         // ---- GPU smudge: update the carry patch (mix new sample with carried paint) ----
         private const val CARRY_FRAGMENT_SHADER = """#version 300 es
 precision mediump float;
@@ -402,6 +436,33 @@ void main() {
 
     private var strokeMode = ToolMode.BRUSH
 
+    // ---- selection / transform ------------------------------------------------
+    private var selMaskFbo = 0
+    private var selMaskTex = 0
+    private var selStencilRb = 0
+    private var selFbo = 0
+    private var selTex = 0
+    private var polyVbo = 0
+    private var flatProgram = 0
+    private var selLiftProgram = 0
+    private var selEraseProgram = 0
+    private var uFlatMatrix = -1
+    private var uFlatSize = -1
+    private var uSelLiftMatrix = -1
+    private var uSelLiftSize = -1
+    private var uSelLiftLayer = -1
+    private var uSelLiftMask = -1
+    private var uSelEraseMatrix = -1
+    private var uSelEraseSize = -1
+    private var uSelEraseMask = -1
+
+    /** True while lifted pixels float above the layer (transform in progress). */
+    private var selFloating = false
+
+    /** Canvas-space transform of the floating selection. */
+    private val selMatrix = FloatArray(16)
+    private val selMvp = FloatArray(16)
+
     /** Ping-pong pair of small FBOs/textures the smudge tool carries along the stroke. */
     private val carryFbo = IntArray(2)
     private val carryTex = IntArray(2)
@@ -479,6 +540,7 @@ void main() {
         createThumbnailTarget()
         createCarryTarget()
         buildGuideProgram()
+        createSelectionTargets()
 
         layers.initialize()
         undoManager = UndoManager(layers, CANVAS_SIZE, CANVAS_SIZE)
@@ -860,7 +922,7 @@ void main() {
         }
         layers.release()
 
-        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, blendProgram, shadowProgram, smudgeProgram, pickupProgram, lineProgram)) {
+        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, blendProgram, shadowProgram, smudgeProgram, pickupProgram, lineProgram, flatProgram, selLiftProgram, selEraseProgram)) {
             if (p != 0) GLES30.glDeleteProgram(p)
         }
         brushProgram = 0
@@ -871,9 +933,12 @@ void main() {
         smudgeProgram = 0
         pickupProgram = 0
         lineProgram = 0
+        flatProgram = 0
+        selLiftProgram = 0
+        selEraseProgram = 0
         guideVertexCount = 0
 
-        val buffers = intArrayOf(quadVbo, brushQuadVbo, instanceVbo, lineVbo)
+        val buffers = intArrayOf(quadVbo, brushQuadVbo, instanceVbo, lineVbo, polyVbo)
         for (b in buffers) {
             if (b != 0) GLES30.glDeleteBuffers(1, intArrayOf(b), 0)
         }
@@ -881,8 +946,9 @@ void main() {
         brushQuadVbo = 0
         instanceVbo = 0
         lineVbo = 0
+        polyVbo = 0
 
-        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex[0], carryTex[1])
+        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex[0], carryTex[1], selMaskTex, selTex)
         for (t in textures) {
             if (t != 0) GLES30.glDeleteTextures(1, intArrayOf(t), 0)
         }
@@ -898,7 +964,7 @@ void main() {
         carryIndex = 0
         compositeTex = 0
 
-        val fbos = intArrayOf(compFboA, compFboB, thumbFbo, carryFbo[0], carryFbo[1])
+        val fbos = intArrayOf(compFboA, compFboB, thumbFbo, carryFbo[0], carryFbo[1], selMaskFbo, selFbo)
         for (f in fbos) {
             if (f != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(f), 0)
         }
@@ -907,6 +973,15 @@ void main() {
         thumbFbo = 0
         carryFbo[0] = 0
         carryFbo[1] = 0
+        selMaskFbo = 0
+        selFbo = 0
+        selMaskTex = 0
+        selTex = 0
+        if (selStencilRb != 0) {
+            GLES30.glDeleteRenderbuffers(1, intArrayOf(selStencilRb), 0)
+            selStencilRb = 0
+        }
+        selFloating = false
 
         pendingCount = 0
         compositeDirty = true
@@ -937,6 +1012,9 @@ void main() {
         blendProgram = linkProgram(QUAD_VERTEX_SHADER, BLEND_FRAGMENT_SHADER)
         smudgeProgram = linkProgram(BRUSH_VERTEX_SHADER, SMUDGE_FRAGMENT_SHADER)
         pickupProgram = linkProgram(QUAD_VERTEX_SHADER, CARRY_FRAGMENT_SHADER)
+        flatProgram = linkProgram(QUAD_VERTEX_SHADER, FLAT_FRAGMENT_SHADER)
+        selLiftProgram = linkProgram(QUAD_VERTEX_SHADER, SEL_LIFT_FRAGMENT_SHADER)
+        selEraseProgram = linkProgram(QUAD_VERTEX_SHADER, SEL_ERASE_FRAGMENT_SHADER)
 
         if (brushProgram != 0) {
             uBrushViewProj = GLES30.glGetUniformLocation(brushProgram, "uViewProj")
@@ -986,6 +1064,21 @@ void main() {
             uPickupCanvas = GLES30.glGetUniformLocation(pickupProgram, "uCanvas")
             uPickupOld = GLES30.glGetUniformLocation(pickupProgram, "uCarryOld")
             uPickupMix = GLES30.glGetUniformLocation(pickupProgram, "uMix")
+        }
+        if (flatProgram != 0) {
+            uFlatMatrix = GLES30.glGetUniformLocation(flatProgram, "uMatrix")
+            uFlatSize = GLES30.glGetUniformLocation(flatProgram, "uSize")
+        }
+        if (selLiftProgram != 0) {
+            uSelLiftMatrix = GLES30.glGetUniformLocation(selLiftProgram, "uMatrix")
+            uSelLiftSize = GLES30.glGetUniformLocation(selLiftProgram, "uSize")
+            uSelLiftLayer = GLES30.glGetUniformLocation(selLiftProgram, "uLayer")
+            uSelLiftMask = GLES30.glGetUniformLocation(selLiftProgram, "uMask")
+        }
+        if (selEraseProgram != 0) {
+            uSelEraseMatrix = GLES30.glGetUniformLocation(selEraseProgram, "uMatrix")
+            uSelEraseSize = GLES30.glGetUniformLocation(selEraseProgram, "uSize")
+            uSelEraseMask = GLES30.glGetUniformLocation(selEraseProgram, "uMask")
         }
     }
 
@@ -1621,17 +1714,7 @@ void main() {
         var srcFbo = compFboB
         var srcTex = compTexB
 
-        GLES30.glUseProgram(blendProgram)
-        GLES30.glUniformMatrix4fv(uBlendMatrix, 1, false, unitToNdc, 0)
-        GLES30.glUniform2f(uBlendSize, 1f, 1f)
-        GLES30.glUniform1i(uBlendSrc, 0)
-        GLES30.glUniform1i(uBlendDst, 1)
-        GLES30.glUniform1i(uBlendMask, 2)
-
-        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, quadVbo)
-        GLES30.glEnableVertexAttribArray(0)
-        GLES30.glVertexAttribDivisor(0, 0)
-        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 0, 0)
+        setupCompositeBlend()
 
         var clipBase = 0
         val count = layers.count
@@ -1673,6 +1756,12 @@ void main() {
             srcTex = swapTex
 
             if (!layer.isClipped) clipBase = layer.texture
+
+            // The lifted selection floats above its own layer.
+            if (selFloating && layer.id == layers.activeLayerId) {
+                drawFloatingSelection(dstFbo)
+                setupCompositeBlend()
+            }
         }
 
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
@@ -1681,6 +1770,254 @@ void main() {
         compositeTex = dstTex
         compositeFbo = dstFbo
     }
+
+    /** (Re)binds the layer blend program and the full-canvas quad. */
+    private fun setupCompositeBlend() {
+        GLES30.glUseProgram(blendProgram)
+        GLES30.glUniformMatrix4fv(uBlendMatrix, 1, false, unitToNdc, 0)
+        GLES30.glUniform2f(uBlendSize, 1f, 1f)
+        GLES30.glUniform1i(uBlendSrc, 0)
+        GLES30.glUniform1i(uBlendDst, 1)
+        GLES30.glUniform1i(uBlendMask, 2)
+
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, quadVbo)
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glVertexAttribDivisor(0, 0)
+        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 0, 0)
+    }
+
+    /** Draws the floating selection texture into [targetFbo] through [selMatrix]. */
+    private fun drawFloatingSelection(targetFbo: Int) {
+        if (!selFloating || quadProgram == 0 || selTex == 0) return
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, targetFbo)
+        GLES30.glViewport(0, 0, CANVAS_SIZE, CANVAS_SIZE)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFuncSeparate(
+            GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA,
+            GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA
+        )
+        Matrix.multiplyMM(selMvp, 0, canvasOrtho, 0, selMatrix, 0)
+        GLES30.glUseProgram(quadProgram)
+        GLES30.glUniformMatrix4fv(uQuadMatrix, 1, false, selMvp, 0)
+        GLES30.glUniform2f(uQuadSize, CANVAS_SIZE.toFloat(), CANVAS_SIZE.toFloat())
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, selTex)
+        GLES30.glUniform1i(uQuadSampler, 0)
+        drawUnitQuad()
+        GLES30.glDisable(GLES30.GL_BLEND)
+    }
+
+    // =====================================================================
+    // Selection & transform
+    // =====================================================================
+
+    /** Mask FBO (colour + stencil), the floating selection target and the polygon VBO. */
+    private fun createSelectionTargets() {
+        val ids = IntArray(1)
+
+        GLES30.glGenTextures(1, ids, 0)
+        selMaskTex = ids[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, selMaskTex)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, CANVAS_SIZE, CANVAS_SIZE, 0,
+            GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null
+        )
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+
+        GLES30.glGenRenderbuffers(1, ids, 0)
+        selStencilRb = ids[0]
+        GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, selStencilRb)
+        GLES30.glRenderbufferStorage(
+            GLES30.GL_RENDERBUFFER, GLES30.GL_DEPTH24_STENCIL8, CANVAS_SIZE, CANVAS_SIZE
+        )
+
+        GLES30.glGenFramebuffers(1, ids, 0)
+        selMaskFbo = ids[0]
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, selMaskFbo)
+        GLES30.glFramebufferTexture2D(
+            GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+            GLES30.GL_TEXTURE_2D, selMaskTex, 0
+        )
+        GLES30.glFramebufferRenderbuffer(
+            GLES30.GL_FRAMEBUFFER, GLES30.GL_DEPTH_STENCIL_ATTACHMENT,
+            GLES30.GL_RENDERBUFFER, selStencilRb
+        )
+        val maskStatus = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+        if (maskStatus != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            Log.e(TAG, "Selection mask FBO not complete: 0x" + Integer.toHexString(maskStatus))
+        }
+
+        GLES30.glGenTextures(1, ids, 0)
+        selTex = ids[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, selTex)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, CANVAS_SIZE, CANVAS_SIZE, 0,
+            GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null
+        )
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+
+        GLES30.glGenFramebuffers(1, ids, 0)
+        selFbo = ids[0]
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, selFbo)
+        GLES30.glFramebufferTexture2D(
+            GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+            GLES30.GL_TEXTURE_2D, selTex, 0
+        )
+        val selStatus = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+        if (selStatus != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            Log.e(TAG, "Selection FBO not complete: 0x" + Integer.toHexString(selStatus))
+        }
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+
+        GLES30.glGenBuffers(1, ids, 0)
+        polyVbo = ids[0]
+
+        Matrix.setIdentityM(selMatrix, 0)
+        selFloating = false
+    }
+
+    /**
+     * Builds the polygon mask with the stencil buffer (even-odd fill), lifts
+     * `layer * mask` into the floating selection texture and clears the lifted area
+     * from the layer — exactly like cutting the selection out with the transform tool.
+     */
+    fun selectionLift(polygon: FloatArray, count: Int) {
+        val layer = layers.activeLayer ?: return
+        if (layer.isBackground || count < 3) return
+        if (selMaskFbo == 0 || selFbo == 0) return
+        drawPendingDabs()
+        undoManager?.pushPixels(layer.id)
+        notifyHistory()
+
+        // 1. polygon into the vertex buffer (canvas pixels)
+        val fb = ByteBuffer.allocateDirect(count * 2 * 4)
+            .order(ByteOrder.nativeOrder())
+            .asFloatBuffer()
+        fb.put(polygon, 0, count * 2)
+        fb.flip()
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, polyVbo)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, count * 2 * 4, fb, GLES30.GL_DYNAMIC_DRAW)
+
+        // 2. clear mask colour + stencil
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, selMaskFbo)
+        GLES30.glViewport(0, 0, CANVAS_SIZE, CANVAS_SIZE)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        GLES30.glClearColor(0f, 0f, 0f, 0f)
+        GLES30.glClearStencil(0)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_STENCIL_BUFFER_BIT)
+
+        // 3. stencil: invert for every polygon pixel (even-odd rule)
+        GLES30.glEnable(GLES30.GL_STENCIL_TEST)
+        GLES30.glColorMask(false, false, false, false)
+        GLES30.glStencilFunc(GLES30.GL_ALWAYS, 0, 0xFF)
+        GLES30.glStencilOp(GLES30.GL_KEEP, GLES30.GL_KEEP, GLES30.GL_INVERT)
+        GLES30.glUseProgram(lineProgram)
+        GLES30.glUniformMatrix4fv(uLineMatrix, 1, false, canvasOrtho, 0)
+        GLES30.glUniform4f(uLineColor, 1f, 1f, 1f, 1f)
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glVertexAttribDivisor(0, 0)
+        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 0, 0)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_FAN, 0, count)
+        GLES30.glDisableVertexAttribArray(0)
+        GLES30.glColorMask(true, true, true, true)
+
+        // 4. fill where the stencil is set
+        GLES30.glStencilFunc(GLES30.GL_NOTEQUAL, 0, 0xFF)
+        GLES30.glStencilOp(GLES30.GL_KEEP, GLES30.GL_KEEP, GLES30.GL_KEEP)
+        GLES30.glUseProgram(flatProgram)
+        GLES30.glUniformMatrix4fv(uFlatMatrix, 1, false, unitToNdc, 0)
+        GLES30.glUniform2f(uFlatSize, 1f, 1f)
+        drawUnitQuad()
+        GLES30.glDisable(GLES30.GL_STENCIL_TEST)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+
+        // 5. lift: selection = layer * mask
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, selFbo)
+        GLES30.glViewport(0, 0, CANVAS_SIZE, CANVAS_SIZE)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glUseProgram(selLiftProgram)
+        GLES30.glUniformMatrix4fv(uSelLiftMatrix, 1, false, unitToNdc, 0)
+        GLES30.glUniform2f(uSelLiftSize, 1f, 1f)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, layer.texture)
+        GLES30.glUniform1i(uSelLiftLayer, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, selMaskTex)
+        GLES30.glUniform1i(uSelLiftMask, 1)
+        drawUnitQuad()
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+
+        // 6. erase the lifted pixels from the layer
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, layer.fbo)
+        GLES30.glViewport(0, 0, CANVAS_SIZE, CANVAS_SIZE)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFuncSeparate(
+            GLES30.GL_ZERO, GLES30.GL_ONE_MINUS_SRC_ALPHA,
+            GLES30.GL_ZERO, GLES30.GL_ONE_MINUS_SRC_ALPHA
+        )
+        GLES30.glUseProgram(selEraseProgram)
+        GLES30.glUniformMatrix4fv(uSelEraseMatrix, 1, false, unitToNdc, 0)
+        GLES30.glUniform2f(uSelEraseSize, 1f, 1f)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, selMaskTex)
+        GLES30.glUniform1i(uSelEraseMask, 0)
+        drawUnitQuad()
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+
+        Matrix.setIdentityM(selMatrix, 0)
+        selFloating = true
+        compositeDirty = true
+    }
+
+    /** Updates the canvas-space transform of the floating selection. */
+    fun selectionSetTransform(matrix: FloatArray) {
+        System.arraycopy(matrix, 0, selMatrix, 0, 16)
+        compositeDirty = true
+    }
+
+    /** Bakes the transformed selection into the active layer and ends the transform. */
+    fun selectionApply() {
+        val layer = layers.activeLayer ?: return
+        if (!selFloating || layer.isBackground) return
+        drawFloatingSelection(layer.fbo)
+        selFloating = false
+        compositeDirty = true
+    }
+
+    /** Stamps a copy of the selection onto the layer and keeps it floating. */
+    fun selectionDuplicate() {
+        val layer = layers.activeLayer ?: return
+        if (!selFloating || layer.isBackground) return
+        drawFloatingSelection(layer.fbo)
+        compositeDirty = true
+    }
+
+    /** Drops the floating selection (Cut keeps the hole in the layer). */
+    fun selectionCancel() {
+        selFloating = false
+        compositeDirty = true
+    }
+
+    /** Cancel: drops the floating selection, restores the layer and removes the undo entry. */
+    fun selectionCancelRestore() {
+        selFloating = false
+        undoManager?.restoreTopPixels()
+        undoManager?.dropTopPixels()
+        compositeDirty = true
+        notifyHistory()
+    }
+
+    val hasFloatingSelection: Boolean get() = selFloating
 
     // =====================================================================
     // Screen rendering

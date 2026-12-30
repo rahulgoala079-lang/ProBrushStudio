@@ -17,7 +17,8 @@ class StrokePoint(val x: Float, val y: Float, val pressure: Float)
 enum class ToolMode {
     BRUSH,
     SMUDGE,
-    ERASER
+    ERASER,
+    SELECTION
 }
 
 /**

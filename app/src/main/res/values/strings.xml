@@ -49,6 +49,17 @@
     <string name="brush_reset">Reset Brush</string>
 
     <string name="layer_add">+</string>
+    <string name="drawer_close">\u2715</string>
+    <string name="press_back_again">Press back again to exit</string>
+    <string name="selection_lasso">Lasso</string>
+    <string name="selection_rect">Rect</string>
+    <string name="selection_all">Select All</string>
+    <string name="transform_flip_h">Flip H</string>
+    <string name="transform_flip_v">Flip V</string>
+    <string name="transform_duplicate">Duplicate</string>
+    <string name="transform_cut">Cut</string>
+    <string name="transform_apply">\u2713</string>
+    <string name="transform_cancel">\u2715</string>
     <string name="layer_hint">Tap a layer to edit it. + adds a layer above the active one.</string>
     <string name="layer_thumbnail">Layer thumbnail</string>
     <string name="layer_visibility">Layer visibility</string>

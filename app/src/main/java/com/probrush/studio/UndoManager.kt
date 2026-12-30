@@ -151,6 +151,15 @@ void main() {
         return true
     }
 
+    /** Removes the newest pixel entry and its snapshot (used when a selection is cancelled). */
+    fun dropTopPixels(): Boolean {
+        val e = undoStack.lastOrNull() ?: return false
+        if (e.kind != KIND_PIXELS) return false
+        undoStack.removeLast()
+        if (e.snapshot != 0) deleteTexture(e.snapshot)
+        return true
+    }
+
     /** Undoes the newest entry. Returns true when something was undone. */
     fun undo(): Boolean {
         if (undoStack.isEmpty()) return false

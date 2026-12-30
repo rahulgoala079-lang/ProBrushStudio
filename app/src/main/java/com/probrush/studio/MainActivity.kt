@@ -1,7 +1,7 @@
 package com.probrush.studio
 
-import android.app.Activity
 import android.app.AlertDialog
+import android.os.SystemClock
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -25,6 +25,8 @@ import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -39,7 +41,7 @@ import kotlin.math.roundToInt
  * precision-slider capsule (left), the colour-disc popover, the layers drawer (right),
  * the eyedropper loupe, the auto-hiding HUD and the undo/redo pill.
  */
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
 
     private lateinit var canvasView: CanvasGLSurfaceView
     private lateinit var previewView: BrushPreviewView
@@ -68,6 +70,32 @@ class MainActivity : Activity() {
     private lateinit var layerList: ListView
     private lateinit var addLayerButton: TextView
     private lateinit var layerAdapter: LayerAdapter
+    private lateinit var drawerScrim: View
+    private lateinit var closeDrawerButton: TextView
+
+    private lateinit var selectionOverlay: SelectionOverlayView
+    private lateinit var selectionBar: View
+    private lateinit var transformBar: View
+    private lateinit var selectionButton: ImageView
+
+    private var actionsPopup: PopupWindow? = null
+    private var layerOptionsDialog: AlertDialog? = null
+    private var lastBackPress = 0L
+
+    /** Back: close the open panel first, exit only on a double back press. */
+    private val backCallback = object : OnBackPressedCallback(true) {
+        override fun handleOnBackPressed() {
+            if (handleBackPanel()) return
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastBackPress <= 2000L) {
+                isEnabled = false
+                finish()
+            } else {
+                lastBackPress = now
+                Toast.makeText(this@MainActivity, R.string.press_back_again, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     private var colorPopup: PopupWindow? = null
     private var brushPopup: PopupWindow? = null
@@ -99,7 +127,6 @@ class MainActivity : Activity() {
 
         canvasActionsButton = findViewById(R.id.canvasActionsButton)
         adjustmentsButton = findViewById(R.id.adjustmentsButton)
-        selectionButton = findViewById(R.id.selectionButton)
         undoButton = findViewById(R.id.undoButton)
         redoButton = findViewById(R.id.redoButton)
         brushLibraryButton = findViewById(R.id.brushLibraryButton)
@@ -116,8 +143,19 @@ class MainActivity : Activity() {
         layersDrawer = findViewById(R.id.layersDrawer)
         layerList = findViewById(R.id.layerList)
         addLayerButton = findViewById(R.id.addLayerButton)
+        drawerScrim = findViewById(R.id.drawerScrim)
+        closeDrawerButton = findViewById(R.id.closeDrawerButton)
+
+        selectionOverlay = findViewById(R.id.selectionOverlay)
+        selectionBar = findViewById(R.id.selectionBar)
+        transformBar = findViewById(R.id.transformBar)
+        selectionButton = findViewById(R.id.selectionButton)
+        selectionOverlay.source = canvasView
+
+        onBackPressedDispatcher.addCallback(this, backCallback)
 
         wireLayers()
+        wireSelectionBars()
         wireToolbar()
         wireSidebar()
         wireHud()
@@ -169,7 +207,7 @@ class MainActivity : Activity() {
 
         selectionButton.setOnClickListener { view ->
             tick(view)
-            showInfoDialog(R.string.action_selection, R.string.selection_placeholder)
+            setTool(ToolMode.SELECTION)
         }
 
         undoButton.setOnClickListener { view ->
@@ -218,10 +256,60 @@ class MainActivity : Activity() {
 
     /** Highlights the active tool (Brush / Smudge / Eraser) on the toolbar. */
     private fun setTool(tool: ToolMode) {
+        if (canvasView.brush.tool == ToolMode.SELECTION && tool != ToolMode.SELECTION &&
+            canvasView.selection.active
+        ) {
+            canvasView.applySelection()
+        }
         canvasView.setTool(tool)
         brushLibraryButton.isSelected = tool == ToolMode.BRUSH
         smudgeButton.isSelected = tool == ToolMode.SMUDGE
         eraserButton.isSelected = tool == ToolMode.ERASER
+        selectionButton.isSelected = tool == ToolMode.SELECTION
+        updateSelectionBars()
+    }
+
+    /** Shows the selection-mode pill or the transform action bar. */
+    private fun updateSelectionBars() {
+        val inSelection = canvasView.brush.tool == ToolMode.SELECTION
+        val transforming = inSelection && canvasView.selection.active
+        selectionBar.visibility = if (inSelection && !transforming) View.VISIBLE else View.GONE
+        transformBar.visibility = if (transforming) View.VISIBLE else View.GONE
+        selectionOverlay.invalidate()
+    }
+
+    /** Closes whatever floating panel is open. Returns true when something was closed. */
+    private fun handleBackPanel(): Boolean {
+        if (canvasView.selection.active) {
+            canvasView.cancelSelection()
+            updateSelectionBars()
+            return true
+        }
+        val dialog = layerOptionsDialog
+        if (dialog != null && dialog.isShowing) {
+            dialog.dismiss()
+            return true
+        }
+        val color = colorPopup
+        if (color != null && color.isShowing) {
+            color.dismiss()
+            return true
+        }
+        val brush = brushPopup
+        if (brush != null && brush.isShowing) {
+            brush.dismiss()
+            return true
+        }
+        val actions = actionsPopup
+        if (actions != null && actions.isShowing) {
+            actions.dismiss()
+            return true
+        }
+        if (layersDrawer.visibility == View.VISIBLE) {
+            closeDrawer()
+            return true
+        }
+        return false
     }
 
     /** Wrench popover: Export PNG, Export Transparent PNG, Reset Canvas View. */
@@ -276,6 +364,8 @@ class MainActivity : Activity() {
         refreshSymmetry()
 
         popup.showAsDropDown(canvasActionsButton, 0, (6f * density).toInt())
+        popup.setOnDismissListener { actionsPopup = null }
+        actionsPopup = popup
     }
 
     private fun showInfoDialog(titleRes: Int, messageRes: Int) {
@@ -656,15 +746,64 @@ class MainActivity : Activity() {
         }
 
         addLayerButton.setOnClickListener { canvasView.addLayer() }
+        closeDrawerButton.setOnClickListener { closeDrawer() }
+        drawerScrim.setOnClickListener { closeDrawer() }
 
         canvasView.onLayersChanged = { list -> layerAdapter.submit(list) }
         canvasView.onThumbnail = { layerId, bitmap -> layerAdapter.setThumbnail(layerId, bitmap) }
     }
 
     private fun toggleDrawer() {
-        val show = layersDrawer.visibility != View.VISIBLE
-        layersDrawer.visibility = if (show) View.VISIBLE else View.GONE
-        layersButton.isSelected = show
+        if (layersDrawer.visibility == View.VISIBLE) closeDrawer() else openDrawer()
+    }
+
+    private fun openDrawer() {
+        layersDrawer.visibility = View.VISIBLE
+        drawerScrim.visibility = View.VISIBLE
+        layersButton.isSelected = true
+    }
+
+    private fun closeDrawer() {
+        layersDrawer.visibility = View.GONE
+        drawerScrim.visibility = View.GONE
+        layersButton.isSelected = false
+    }
+
+    private fun wireSelectionBars() {
+        canvasView.onSelectionChanged = { updateSelectionBars() }
+        selectionOverlay.postInvalidateOnAnimation()
+
+        findViewById<TextView>(R.id.selectionLassoButton).setOnClickListener {
+            canvasView.setSelectionMode(SelectionMode.FREEHAND)
+        }
+        findViewById<TextView>(R.id.selectionRectButton).setOnClickListener {
+            canvasView.setSelectionMode(SelectionMode.RECTANGLE)
+        }
+        findViewById<TextView>(R.id.selectionAllButton).setOnClickListener {
+            canvasView.selectAllLayer()
+        }
+
+        findViewById<TextView>(R.id.transformFlipH).setOnClickListener {
+            canvasView.flipSelectionHorizontal()
+        }
+        findViewById<TextView>(R.id.transformFlipV).setOnClickListener {
+            canvasView.flipSelectionVertical()
+        }
+        findViewById<TextView>(R.id.transformDuplicate).setOnClickListener {
+            canvasView.duplicateSelection()
+        }
+        findViewById<TextView>(R.id.transformCut).setOnClickListener {
+            canvasView.cutSelection()
+            updateSelectionBars()
+        }
+        findViewById<TextView>(R.id.transformApply).setOnClickListener {
+            canvasView.applySelection()
+            updateSelectionBars()
+        }
+        findViewById<TextView>(R.id.transformCancel).setOnClickListener {
+            canvasView.cancelSelection()
+            updateSelectionBars()
+        }
     }
 
     /** Quick options for one paint layer. */
@@ -725,6 +864,7 @@ class MainActivity : Activity() {
             .setView(content)
             .setPositiveButton(R.string.dialog_close, null)
             .show()
+        layerOptionsDialog = dialog
 
         moveUp.setOnClickListener { canvasView.moveLayerUp(layerId) }
         moveDown.setOnClickListener { canvasView.moveLayerDown(layerId) }

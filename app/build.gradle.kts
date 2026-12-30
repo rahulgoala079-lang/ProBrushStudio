@@ -60,6 +60,8 @@ android {
 }
 
 dependencies {
-    // Intentionally empty: the engine uses only the Android framework
-    // (android.opengl.GLES30, android.opengl.GLSurfaceView) and the Kotlin stdlib.
+    // The engine itself uses only the Android framework (android.opengl.GLES30,
+    // GLSurfaceView) and the Kotlin stdlib. androidx.activity is the single support
+    // library, needed for OnBackPressedDispatcher / OnBackPressedCallback.
+    implementation("androidx.activity:activity:1.9.0")
 }

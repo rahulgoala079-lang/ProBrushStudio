@@ -112,6 +112,16 @@ class Camera2D {
         out[1] = inverse[1] * ndcX + inverse[5] * ndcY + inverse[13]
     }
 
+    /** Maps a canvas pixel position to screen pixels (used by the selection overlay). */
+    @Synchronized
+    fun canvasToScreen(canvasX: Float, canvasY: Float, out: FloatArray) {
+        buildViewMatrix(scratch)
+        val nx = scratch[0] * canvasX + scratch[4] * canvasY + scratch[12]
+        val ny = scratch[1] * canvasX + scratch[5] * canvasY + scratch[13]
+        out[0] = (nx + 1f) * 0.5f * viewportWidth
+        out[1] = (1f - ny) * 0.5f * viewportHeight
+    }
+
     /**
      * Applies a two-finger transform around a focal point.
      *
@@ -172,6 +182,8 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         const val MODE_GESTURE = 3
         const val MODE_EYEDROPPER = 4
         const val MODE_SHAPE_EDIT = 5
+        const val MODE_SELECT_DRAFT = 6
+        const val MODE_SELECT_TRANSFORM = 7
         const val QUICK_SHAPE_HOLD_MS = 400L
         const val MAX_STROKE_POINTS = 4000
 
@@ -222,6 +234,29 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
 
     /** Fired on the UI thread with the QuickShape banner text ("Line Created", ...). */
     var onQuickShape: ((String) -> Unit)? = null
+
+    /** Fired on the UI thread whenever the selection state / transform changes. */
+    var onSelectionChanged: (() -> Unit)? = null
+
+    /** Selection state (polygon, bounds, live transform). */
+    val selection = SelectionManager()
+
+    var draftPoints = FloatArray(0)
+    var draftCount = 0
+    var draftIsRect = false
+
+    private var dragHandle = 0
+    private var dragStartX = 0f
+    private var dragStartY = 0f
+    private var dragStartTx = 0f
+    private var dragStartTy = 0f
+    private var dragStartScale = 1f
+    private var dragStartRotation = 0f
+    private var dragStartDist = 1f
+    private var dragStartAngle = 0f
+    private var pinchPrevDist = 0f
+    private var pinchPrevAngle = 0f
+    private val selMatrix = FloatArray(16)
 
     /** When true a single-finger touch on the canvas picks a colour instead of painting. */
     var eyedropperMode: Boolean = false
@@ -472,6 +507,10 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     private fun onDown(event: MotionEvent) {
         fitAnimator?.cancel()
         removeCallbacks(quickShapeRunnable)
+        if (brush.tool == ToolMode.SELECTION) {
+            onDownSelection(event)
+            return
+        }
         if (eyedropperMode) {
             mode = MODE_EYEDROPPER
             pickColorAt(event.x, event.y)
@@ -494,6 +533,10 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     private fun onPointerDown(event: MotionEvent) {
         removeCallbacks(longPressRunnable)
         removeCallbacks(quickShapeRunnable)
+        if (mode == MODE_SELECT_TRANSFORM) {
+            pinchPrevDist = 0f
+            return
+        }
         maxPointers = max(maxPointers, event.pointerCount)
         if (mode != MODE_GESTURE) gestureStartZoom = camera.zoom
 
@@ -519,6 +562,10 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     }
 
     private fun onMove(event: MotionEvent) {
+        if (mode == MODE_SELECT_DRAFT || mode == MODE_SELECT_TRANSFORM) {
+            onMoveSelection(event)
+            return
+        }
         when (mode) {
             MODE_PENDING -> {
                 if (hypot(event.x - downX, event.y - downY) <= touchSlop) return
@@ -665,6 +712,11 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     private fun onUp(event: MotionEvent) {
         removeCallbacks(longPressRunnable)
         removeCallbacks(quickShapeRunnable)
+        if (mode == MODE_SELECT_DRAFT || mode == MODE_SELECT_TRANSFORM) {
+            onUpSelection()
+            mode = MODE_NONE
+            return
+        }
         val duration = event.eventTime - downTime
         when (mode) {
             MODE_SHAPE_EDIT -> {
@@ -872,6 +924,219 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         }
         requestRender()
     }
+
+    // =====================================================================
+    // Selection & transform
+    // =====================================================================
+
+    private fun handleHitRadius(): Float = 26f * resources.displayMetrics.density / camera.currentScale().coerceAtLeast(0.05f)
+
+    private fun onDownSelection(event: MotionEvent) {
+        camera.screenToCanvas(event.x, event.y, canvasPoint)
+        if (selection.transforming) {
+            val hit = selection.hitTest(canvasPoint[0], canvasPoint[1], handleHitRadius())
+            if (hit == SelectionManager.HIT_NONE) {
+                mode = MODE_NONE
+                return
+            }
+            mode = MODE_SELECT_TRANSFORM
+            dragHandle = hit
+            dragStartX = canvasPoint[0]
+            dragStartY = canvasPoint[1]
+            dragStartTx = selection.translateX
+            dragStartTy = selection.translateY
+            dragStartScale = selection.scale
+            dragStartRotation = selection.rotation
+            dragStartDist = selection.distanceTo(canvasPoint[0], canvasPoint[1]).coerceAtLeast(1f)
+            dragStartAngle = selection.angleTo(canvasPoint[0], canvasPoint[1])
+            return
+        }
+
+        // Start a new lasso / rectangle marquee.
+        mode = MODE_SELECT_DRAFT
+        draftIsRect = selection.mode == SelectionMode.RECTANGLE
+        draftPoints = FloatArray(if (draftIsRect) 4 else 512)
+        draftCount = 1
+        draftPoints[0] = canvasPoint[0]
+        draftPoints[1] = canvasPoint[1]
+        if (draftIsRect) {
+            draftPoints[2] = canvasPoint[0]
+            draftPoints[3] = canvasPoint[1]
+            draftCount = 2
+        }
+        onSelectionChanged?.invoke()
+    }
+
+    private fun onMoveSelection(event: MotionEvent) {
+        camera.screenToCanvas(event.x, event.y, canvasPoint)
+        if (mode == MODE_SELECT_DRAFT) {
+            if (draftIsRect) {
+                draftPoints[2] = canvasPoint[0]
+                draftPoints[3] = canvasPoint[1]
+            } else {
+                val lastX = draftPoints[(draftCount - 1) * 2]
+                val lastY = draftPoints[(draftCount - 1) * 2 + 1]
+                if (hypot(canvasPoint[0] - lastX, canvasPoint[1] - lastY) > 2f) {
+                    if (draftCount * 2 + 2 > draftPoints.size) {
+                        draftPoints = draftPoints.copyOf(draftPoints.size * 2)
+                    }
+                    draftPoints[draftCount * 2] = canvasPoint[0]
+                    draftPoints[draftCount * 2 + 1] = canvasPoint[1]
+                    draftCount++
+                }
+            }
+            onSelectionChanged?.invoke()
+            return
+        }
+
+        if (mode != MODE_SELECT_TRANSFORM) return
+
+        // Two fingers: pinch scale + twist rotate the selection.
+        if (event.pointerCount >= 2) {
+            val d = hypot(event.getX(1) - event.getX(0), event.getY(1) - event.getY(0))
+            val a = atan2((event.getY(1) - event.getY(0)).toDouble(), (event.getX(1) - event.getX(0)).toDouble()).toFloat()
+            if (pinchPrevDist > 0f) {
+                selection.scale = (selection.scale * (d / pinchPrevDist)).coerceIn(0.05f, 20f)
+                var delta = a - pinchPrevAngle
+                while (delta > PI.toFloat()) delta -= (2f * PI).toFloat()
+                while (delta < -PI.toFloat()) delta += (2f * PI).toFloat()
+                selection.rotation += delta
+            }
+            pinchPrevDist = d
+            pinchPrevAngle = a
+            pushSelectionTransform()
+            onSelectionChanged?.invoke()
+            return
+        }
+
+        when (dragHandle) {
+            SelectionManager.HIT_INSIDE -> {
+                selection.translateX = dragStartTx + (canvasPoint[0] - dragStartX)
+                selection.translateY = dragStartTy + (canvasPoint[1] - dragStartY)
+            }
+            SelectionManager.HIT_ROTATE -> {
+                selection.rotation = dragStartRotation +
+                    (selection.angleTo(canvasPoint[0], canvasPoint[1]) - dragStartAngle)
+            }
+            else -> {
+                val d = selection.distanceTo(canvasPoint[0], canvasPoint[1])
+                selection.scale = (dragStartScale * d / dragStartDist).coerceIn(0.05f, 20f)
+            }
+        }
+        pushSelectionTransform()
+        onSelectionChanged?.invoke()
+    }
+
+    private fun onUpSelection() {
+        if (mode == MODE_SELECT_DRAFT) {
+            finalizeSelection()
+        }
+        pinchPrevDist = 0f
+    }
+
+    /** Commits the drawn marquee into a selection and lifts its pixels. */
+    private fun finalizeSelection() {
+        if (draftIsRect && draftCount >= 2) {
+            selection.setRect(draftPoints[0], draftPoints[1], draftPoints[2], draftPoints[3])
+        } else if (!draftIsRect && draftCount >= 3) {
+            selection.setPolygon(draftPoints, draftCount)
+        }
+        draftCount = 0
+        draftPoints = FloatArray(0)
+        if (!selection.active) {
+            onSelectionChanged?.invoke()
+            return
+        }
+        liftSelection()
+    }
+
+    private fun liftSelection() {
+        val poly = selection.outline.copyOf(selection.outlineCount * 2)
+        val count = selection.outlineCount
+        queueEvent { renderer.selectionLift(poly, count) }
+        pushSelectionTransform()
+        onSelectionChanged?.invoke()
+        requestRender()
+    }
+
+    /** Selects the whole canvas (every non-transparent pixel of the active layer). */
+    fun selectAllLayer() {
+        selection.setRect(0f, 0f, Camera2D.CANVAS_SIZE.toFloat(), Camera2D.CANVAS_SIZE.toFloat())
+        liftSelection()
+    }
+
+    fun setSelectionMode(mode: SelectionMode) {
+        selection.mode = mode
+    }
+
+    private fun pushSelectionTransform() {
+        val s = selection
+        Matrix.setIdentityM(selMatrix, 0)
+        Matrix.translateM(selMatrix, 0, s.centerX + s.translateX, s.centerY + s.translateY, 0f)
+        Matrix.rotateM(selMatrix, 0, Math.toDegrees(s.rotation.toDouble()).toFloat(), 0f, 0f, 1f)
+        Matrix.scaleM(
+            selMatrix, 0,
+            s.scale * (if (s.flipH) -1f else 1f),
+            s.scale * (if (s.flipV) -1f else 1f),
+            1f
+        )
+        Matrix.translateM(selMatrix, 0, -s.centerX, -s.centerY, 0f)
+        val copy = selMatrix.copyOf()
+        queueEvent { renderer.selectionSetTransform(copy) }
+    }
+
+    fun flipSelectionHorizontal() {
+        selection.flipH = !selection.flipH
+        pushSelectionTransform()
+        onSelectionChanged?.invoke()
+    }
+
+    fun flipSelectionVertical() {
+        selection.flipV = !selection.flipV
+        pushSelectionTransform()
+        onSelectionChanged?.invoke()
+    }
+
+    fun duplicateSelection() {
+        queueEvent { renderer.selectionDuplicate() }
+        requestRender()
+    }
+
+    /** Bakes the transformed selection into the layer. */
+    fun applySelection() {
+        queueEvent {
+            renderer.selectionApply()
+            requestRender()
+        }
+        selection.reset()
+        onSelectionChanged?.invoke()
+        requestRender()
+    }
+
+    /** Drops the selection and restores the layer to its pre-lift state. */
+    fun cancelSelection() {
+        queueEvent {
+            renderer.selectionCancelRestore()
+            requestRender()
+        }
+        selection.reset()
+        onSelectionChanged?.invoke()
+        requestRender()
+    }
+
+    /** Cut: removes the lifted pixels (they were already erased from the layer). */
+    fun cutSelection() {
+        queueEvent {
+            renderer.selectionCancel()
+            requestRender()
+        }
+        selection.reset()
+        onSelectionChanged?.invoke()
+        requestRender()
+    }
+
+    val hasActiveSelection: Boolean
+        get() = selection.active
 
     // =====================================================================
     // Quick pinch-to-fit
