@@ -67,6 +67,7 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `PsdExporter.kt` | Pure Kotlin layered .PSD writer (RLE, blend keys, composite) |
 | `QuickMenuView.kt` | Radial 6-slice QuickMenu (tap / flick / long-press reassign) |
 | `PressureCurveView.kt` | 180x120dp pressure / velocity response curve (3 handles, 256 LUT) |
+| `BrushAssetLoader.kt` | Loads bundled 512x512 brush shape + grain PNGs from assets/brushes |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
 | `ProSlider.kt` | Vertical Procreate slider (tapered thumb) for size and opacity |
@@ -192,6 +193,22 @@ Share dialog at the end.
   pinch-scales / rotates with two; ✓ rasterises it onto the layer, ✕ removes it.
 - **First launch** — when the gallery is empty, "Artwork 1" (2048×2048, white) is
   created automatically so the app never opens to a blank gallery.
+
+## Bundled brush assets (shapes + grains)
+
+`app/src/main/assets/brushes/` ships 14 procedural 512x512 grayscale PNGs:
+
+- **shapes/** — `charcoal_chunk`, `bristle_fan`, `watercolor_blotch`, `ink_splatter`,
+  `chisel_felt`, `stipple_dots`, `foliage_leaf`, `cloud_puff`
+- **grains/** — `cold_press_paper`, `canvas_weave`, `rough_graphite`, `pastel_chalk`,
+  `halftone_screen`, `linen_fabric` (all seamless)
+
+`BrushAssetLoader` scans both folders at startup, so any PNG dropped there appears
+automatically: every shape becomes a preset in the **Imported / Custom** brush category
+and both lists are offered as Shape / Grain pickers inside the Custom Brush Studio. The
+brush fragment shader is dual-texture: `uBrushTex` carries the stamp alpha and
+`uGrainTex` the tiled paper grain, so a light press shows grain while a hard press
+fills in smoothly.
 
 ## Step 16: pressure curve, colour harmony & palettes, snapping, full-screen
 
