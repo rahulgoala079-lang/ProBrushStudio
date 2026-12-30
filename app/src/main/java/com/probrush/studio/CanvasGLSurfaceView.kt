@@ -253,6 +253,9 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     /** Fired on the UI thread with every layer bitmap + thumbnail for a project save. */
     var onProjectCaptured: ((List<LayerSaveData>, Bitmap, Int) -> Unit)? = null
 
+    /** Fired on the UI thread with a 64x64 white-backed animation frame thumbnail. */
+    var onFrameThumbnail: ((Int, Bitmap) -> Unit)? = null
+
     /** Fired on the UI thread with the active layer pixels for a ColorDrop fill. */
     var onColorDropPixels: ((IntArray, Int, Int) -> Unit)? = null
 
@@ -416,6 +419,9 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         renderer.onColorDropPixels = { pixels, w, h ->
             post { onColorDropPixels?.invoke(pixels, w, h) }
         }
+        renderer.onFrameThumbnail = { layerId, bitmap ->
+            post { onFrameThumbnail?.invoke(layerId, bitmap) }
+        }
     }
 
     // =====================================================================
@@ -493,7 +499,11 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     }
 
     fun setActiveLayer(id: Int) {
-        queueEvent { renderer.setActiveLayer(id) }
+        queueEvent {
+            renderer.setActiveLayer(id)
+            requestRender()
+        }
+        requestRender()
     }
 
     fun setLayerOpacity(id: Int, opacity: Float) {
@@ -1034,6 +1044,17 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     fun setAnimationPins(backgroundId: Int, foregroundId: Int, blend: Boolean) {
         queueEvent { renderer.setAnimationPins(backgroundId, foregroundId, blend) }
         requestRender()
+    }
+
+    /** Animation Assist composite rule: only the active frame (+ pins) is visible. */
+    fun setAnimationPreview(enabled: Boolean) {
+        queueEvent { renderer.setAnimationPreview(enabled) }
+        requestRender()
+    }
+
+    /** Asks for a 64x64 white-backed preview of one animation frame. */
+    fun requestFrameThumbnail(layerId: Int) {
+        queueEvent { renderer.requestFrameThumbnail(layerId) }
     }
 
     /** Renders one animation frame (over the background) at [size] on the GL thread. */

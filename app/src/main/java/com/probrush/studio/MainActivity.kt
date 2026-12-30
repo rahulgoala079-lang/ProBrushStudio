@@ -346,6 +346,10 @@ class MainActivity : ComponentActivity() {
         wireAnimation()
 
         canvasView.onTimeLapseFrame = { bitmap -> timeLapse.capture(bitmap) }
+        canvasView.onFrameThumbnail = { layerId, bitmap ->
+            animThumbs[layerId] = bitmap
+            if (animation.active) rebuildFrameStrip()
+        }
         canvasView.onProjectCaptured = { layers, thumb, activeIndex ->
             val name = projectName
             val w = canvasWidth
@@ -448,6 +452,7 @@ class MainActivity : ComponentActivity() {
             tick(view)
             canvasView.undo()
             showToastPill(getString(R.string.action_undo))
+            if (animation.active) refreshFrameThumbs()
         }
 
         redoButton.setOnClickListener { view ->
@@ -943,6 +948,7 @@ class MainActivity : ComponentActivity() {
         canvasView.onStrokeEnd = {
             fadeHud(1f, 200L)
             captureTimeLapse()
+            if (animation.active) refreshFrameThumbs()
         }
 
         canvasView.onColorPicked = { color ->
@@ -1205,6 +1211,7 @@ class MainActivity : ComponentActivity() {
             animationTimeline.translationY = animationTimeline.height.toFloat().coerceAtLeast(1f)
             ProcreateSpringAnimator.slideY(animationTimeline, 0f, bouncy = true)
             applyOnionSkin()
+            refreshFrameThumbs()
             rebuildFrameStrip()
         } else {
             stopAnimationPlayback()
@@ -1294,11 +1301,13 @@ class MainActivity : ComponentActivity() {
         content.findViewById<TextView>(R.id.frameDuplicate).setOnClickListener {
             frameOptionsPopup?.dismiss()
             canvasView.duplicateLayer(frame.id)
+            refreshFrameThumbs()
             rebuildFrameStrip()
         }
         content.findViewById<TextView>(R.id.frameClear).setOnClickListener {
             frameOptionsPopup?.dismiss()
             canvasView.clearLayer(frame.id)
+            refreshFrameThumbs()
             rebuildFrameStrip()
         }
         content.findViewById<TextView>(R.id.frameDelete).setOnClickListener {
@@ -1307,6 +1316,7 @@ class MainActivity : ComponentActivity() {
             if (animation.pinnedForegroundId == frame.id) animation.pinnedForegroundId = -1
             canvasView.deleteLayer(frame.id)
             applyOnionSkin()
+            refreshFrameThumbs()
             rebuildFrameStrip()
         }
 
@@ -1328,7 +1338,14 @@ class MainActivity : ComponentActivity() {
 
     private fun addAnimationFrame() {
         canvasView.addLayer()
+        refreshFrameThumbs()
         rebuildFrameStrip()
+    }
+
+    /** Re-renders the 64x64 white-backed preview of every frame in the timeline. */
+    private fun refreshFrameThumbs() {
+        if (!animation.active) return
+        for (frame in stripLayers()) canvasView.requestFrameThumbnail(frame.id)
     }
 
     private fun applyOnionSkin() {
@@ -1337,6 +1354,9 @@ class MainActivity : ComponentActivity() {
             animation.pinnedForegroundId,
             animation.blendPrimary
         )
+        // Animation Assist: only the active / playing frame is composited; all other
+        // frames stay hidden (paused onion skins are drawn separately).
+        canvasView.setAnimationPreview(animation.active)
         if (!animation.active || animation.playing) {
             canvasView.setOnionSkin(false, 0, 0f)
             return
@@ -2513,9 +2533,9 @@ class MainActivity : ComponentActivity() {
             if (animation.active) rebuildFrameStrip()
         }
         canvasView.onThumbnail = { layerId, bitmap ->
+            // Layer drawer thumbnails only: the timeline uses its own 64x64 previews
+            // composited over white (see onFrameThumbnail).
             layerAdapter.setThumbnail(layerId, bitmap)
-            animThumbs[layerId] = bitmap
-            if (animation.active) rebuildFrameStrip()
         }
     }
 

@@ -83,6 +83,7 @@ class CanvasRenderer(
 
         /** Layer thumbnail edge in pixels. */
         const val THUMB_SIZE = 96
+        private const val FRAME_THUMB_SIZE = 64
 
         /** Edge of the smudge carry buffer (the patch dragged along the stroke). */
         private const val CARRY_SIZE = 128
@@ -731,6 +732,10 @@ void main() {
     private var blendPrimary = false
     private var pinnedBgId = -1
     private var pinnedFgId = -1
+    private var animationPreview = false
+
+    /** 64x64 white-backed frame thumbnail for the animation timeline strip. */
+    var onFrameThumbnail: ((Int, Bitmap) -> Unit)? = null
     private var exportFbo = 0
     private var exportTex = 0
     private var exportSize = 0
@@ -1074,7 +1079,14 @@ void main() {
     }
 
     fun setActiveLayer(id: Int) {
-        if (layers.setActive(id)) notifyLayers()
+        // Flush any queued dabs into the frame that was active when they were made so
+        // strokes can never leak into the newly selected frame.
+        drawPendingDabs()
+        if (layers.setActive(id)) {
+            compositeDirty = true
+            notifyLayers()
+            notifyHistory()
+        }
     }
 
     fun setLayerOpacity(id: Int, opacity: Float) {
@@ -1123,6 +1135,52 @@ void main() {
         bg.isVisible = visible
         markDirty()
         notifyLayers()
+    }
+
+    /**
+     * Renders a 64x64 preview of one animation frame composited over a white background
+     * (so dark pencil / ink lines stay visible in the dark timeline card).
+     */
+    fun requestFrameThumbnail(layerId: Int) {
+        val layer = layers.findById(layerId) ?: return
+        if (layer.isBackground || thumbFbo == 0 || quadProgram == 0) return
+        val size = FRAME_THUMB_SIZE
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, thumbFbo)
+        GLES30.glViewport(0, 0, size, size)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glClearColor(1f, 1f, 1f, 1f)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glUseProgram(quadProgram)
+        GLES30.glUniformMatrix4fv(uQuadMatrix, 1, false, unitToNdc, 0)
+        GLES30.glUniform2f(uQuadSize, 1f, 1f)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, layer.texture)
+        GLES30.glUniform1i(uQuadSampler, 0)
+        drawUnitQuad()
+        GLES30.glDisable(GLES30.GL_BLEND)
+
+        val scratch = ByteBuffer.allocateDirect(size * size * 4).order(ByteOrder.nativeOrder())
+        scratch.clear()
+        GLES30.glReadPixels(0, 0, size, size, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, scratch)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+
+        val pixels = IntArray(size * size)
+        scratch.rewind()
+        scratch.asIntBuffer().get(pixels)
+        for (i in pixels.indices) {
+            val c = pixels[i]
+            pixels[i] = (c and 0xFF00FF00.toInt()) or
+                ((c and 0x00FF0000) ushr 16) or
+                ((c and 0x000000FF) shl 16)
+        }
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        bitmap.setPixels(pixels, 0, size, 0, 0, size, size)
+        onFrameThumbnail?.invoke(layerId, bitmap)
     }
 
     /** Renders a fresh thumbnail of one layer and hands the bitmap to [onThumbnail]. */
@@ -2164,29 +2222,35 @@ void main() {
         var clipBase = 0
         val count = layers.count
         val onionOn = onionEnabled && onionProgram != 0
-        val activeFrame = if (onionOn) activeFrameIndex() else -1
+        val animOn = animationPreview
+        val activeFrame = if (animOn || onionOn) activeFrameIndex() else -1
         for (i in 0 until count) {
             val layer = layers.get(i)
             if (layer.isBackground) continue
-            if (onionOn && activeFrame >= 0) {
+            if (animOn || onionOn) {
                 val pinned = layer.id == pinnedBgId || layer.id == pinnedFgId
-                if (!pinned) {
-                    val offset = frameIndexOf(layer.id) - activeFrame
-                    if (offset != 0) {
-                        val n = kotlin.math.abs(offset)
-                        if (n <= onionFrames && layer.isVisible) {
-                            val base = when (n) {
-                                1 -> 0.35f
-                                2 -> 0.22f
-                                3 -> 0.13f
-                                else -> 0.08f
+                val isActiveFrame = layer.id == layers.activeLayerId
+                if (!pinned && !isActiveFrame) {
+                    // Animation Assist: every other frame is hidden; when paused the
+                    // neighbours are drawn as tinted onion skins instead.
+                    if (onionOn && activeFrame >= 0 && layer.isVisible) {
+                        val offset = frameIndexOf(layer.id) - activeFrame
+                        if (offset != 0) {
+                            val n = kotlin.math.abs(offset)
+                            if (n <= onionFrames) {
+                                val base = when (n) {
+                                    1 -> 0.35f
+                                    2 -> 0.22f
+                                    3 -> 0.13f
+                                    else -> 0.08f
+                                }
+                                val tint = if (offset < 0) ONION_PREV_TINT else ONION_NEXT_TINT
+                                drawOnionLayer(dstFbo, layer.texture, tint, base * onionOpacity)
+                                setupCompositeBlend()
                             }
-                            val tint = if (offset < 0) ONION_PREV_TINT else ONION_NEXT_TINT
-                            drawOnionLayer(dstFbo, layer.texture, tint, base * onionOpacity)
-                            setupCompositeBlend()
                         }
-                        continue
                     }
+                    continue
                 }
             }
             if (!layer.isVisible) {
@@ -3308,6 +3372,18 @@ void main() {
     }
 
     private fun activeFrameIndex(): Int = frameIndexOf(layers.activeLayerId)
+
+    /**
+     * Animation Assist composite rule: draw ONLY the background, the pinned background,
+     * the active (or playing) frame and the pinned foreground — every other frame is
+     * hidden (onion skins are drawn separately when paused).
+     */
+    fun setAnimationPreview(enabled: Boolean) {
+        if (animationPreview != enabled) {
+            animationPreview = enabled
+            compositeDirty = true
+        }
+    }
 
     /** Pinned static background / foreground frames + the Blend Primary Frame option. */
     fun setAnimationPins(backgroundId: Int, foregroundId: Int, blend: Boolean) {
