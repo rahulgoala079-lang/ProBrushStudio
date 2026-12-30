@@ -85,8 +85,9 @@ class MangaPanelTool(private val w: Int, private val h: Int) {
         var changed = false
         val next = ArrayList<MutableList<PointF>>(panels.size + 4)
         for (poly in panels) {
+            // Half A keeps d <= -8, half B keeps d >= +8 (negated normal, same limit).
             val a = clip(poly, ax, ay, ux, uy, -half)
-            val b = clip(poly, ax, ay, ux, uy, half)
+            val b = clip(poly, ax, ay, -ux, -uy, -half)
             if (a.size >= 3 && b.size >= 3 && area(a) > MIN_AREA && area(b) > MIN_AREA) {
                 next.add(a)
                 next.add(b)
@@ -142,10 +143,6 @@ class MangaPanelTool(private val w: Int, private val h: Int) {
     fun render(): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = Color.WHITE
-        }
         val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             color = Color.BLACK
@@ -158,7 +155,8 @@ class MangaPanelTool(private val w: Int, private val h: Int) {
             path.moveTo(poly[0].x, poly[0].y)
             for (i in 1 until poly.size) path.lineTo(poly[i].x, poly[i].y)
             path.close()
-            c.drawPath(path, fill)
+            // Transparent interior: only the 4 px black ink border is drawn, so the
+            // artwork below shows through and the 16 px gutters stay clean.
             c.drawPath(path, ink)
         }
         return bmp
