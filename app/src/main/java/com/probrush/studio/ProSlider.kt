@@ -124,7 +124,7 @@ class ProSlider @JvmOverloads constructor(
                 setSpring(
                     SpringForce()
                         .setStiffness(SpringForce.STIFFNESS_MEDIUM)
-                        .setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCE)
+                        .setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY)
                 )
                 addUpdateListener { _, value, _ ->
                     thumbScale = value

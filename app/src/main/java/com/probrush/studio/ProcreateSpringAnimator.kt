@@ -31,7 +31,7 @@ object ProcreateSpringAnimator {
         view.setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
         val bouncy = force(SpringForce.STIFFNESS_MEDIUM, SpringForce.DAMPING_RATIO_LOW_BOUNCY)
-        val soft = force(SpringForce.STIFFNESS_MEDIUM, SpringForce.DAMPING_RATIO_NO_BOUNCE)
+        val soft = force(SpringForce.STIFFNESS_MEDIUM, SpringForce.DAMPING_RATIO_NO_BOUNCY)
 
         val scaleY = SpringAnimation(view, SpringAnimation.SCALE_Y, 1f).setSpring(bouncy)
         scaleY.addEndListener { _, _, _, _ ->
@@ -49,7 +49,7 @@ object ProcreateSpringAnimator {
             force(
                 SpringForce.STIFFNESS_MEDIUM,
                 if (bouncy) SpringForce.DAMPING_RATIO_LOW_BOUNCY
-                else SpringForce.DAMPING_RATIO_NO_BOUNCE
+                else SpringForce.DAMPING_RATIO_NO_BOUNCY
             )
         )
         anim.minimumVisibleChange = 0.5f
@@ -66,7 +66,7 @@ object ProcreateSpringAnimator {
             force(
                 SpringForce.STIFFNESS_MEDIUM,
                 if (bouncy) SpringForce.DAMPING_RATIO_LOW_BOUNCY
-                else SpringForce.DAMPING_RATIO_NO_BOUNCE
+                else SpringForce.DAMPING_RATIO_NO_BOUNCY
             )
         )
         anim.minimumVisibleChange = 0.5f
@@ -78,7 +78,7 @@ object ProcreateSpringAnimator {
 
     /** Compresses the view to 0.92 on press. */
     fun press(view: View) {
-        val f = force(SpringForce.STIFFNESS_HIGH, SpringForce.DAMPING_RATIO_NO_BOUNCE)
+        val f = force(SpringForce.STIFFNESS_HIGH, SpringForce.DAMPING_RATIO_NO_BOUNCY)
         SpringAnimation(view, SpringAnimation.SCALE_X, 0.92f).setSpring(f).start()
         SpringAnimation(view, SpringAnimation.SCALE_Y, 0.92f).setSpring(f).start()
     }
