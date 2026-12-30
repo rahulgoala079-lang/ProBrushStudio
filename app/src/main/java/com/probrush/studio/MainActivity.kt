@@ -1019,7 +1019,9 @@ class MainActivity : ComponentActivity() {
         root.setBackgroundColor(bg)
         for (id in intArrayOf(R.id.topBar, R.id.sideBar)) {
             val v = findViewById<View>(id)
-            v?.setBackgroundColor(if (on) Color.parseColor("#F2F2F2F7".toInt(16)) else Color.parseColor("#F21C1C1E"))
+            v?.setBackgroundColor(
+                if (on) Color.parseColor("#F2F2F2F7") else Color.parseColor("#F21C1C1E")
+            )
             if (v is android.view.ViewGroup) {
                 for (i in 0 until v.childCount) {
                     val child = v.getChildAt(i)
