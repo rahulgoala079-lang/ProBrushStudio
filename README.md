@@ -61,6 +61,8 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `ObjModelLoader.kt` | Wavefront .obj parser + procedural sample sphere |
 | `PbrLayerManager.kt` | 3-channel PBR FBOs (albedo / roughness / metallic) + material presets |
 | `Model3DViewer.kt` | Cook-Torrance GGX viewer, raycast UV painting, orbit camera |
+| `GifEncoder.kt` | Pure Kotlin GIF89a encoder (LZW, NETSCAPE loop, 256-colour cube) |
+| `KeyframeAnimator.kt` | Translation / Scale / Rotation / Opacity keyframe tweening |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
 | `ProSlider.kt` | Vertical Procreate slider (tapered thumb) for size and opacity |
@@ -186,6 +188,23 @@ Share dialog at the end.
   pinch-scales / rotates with two; ✓ rasterises it onto the layer, ✕ removes it.
 - **First launch** — when the gallery is empty, "Artwork 1" (2048×2048, white) is
   created automatically so the app never opens to a blank gallery.
+
+## Animated GIF export & keyframe tweening
+
+**Export Animated GIF** sits next to Export Animation (MP4) in the Animation Settings
+popover and the Wrench menu. `GifEncoder` is a dependency-free GIF89a writer: a 6x6x6
+web-safe cube plus a 39-step grey ramp as the 256-colour palette, a NETSCAPE2.0 block
+for infinite looping, a Graphic Control Extension per frame with a delay of `100 / fps`
+centiseconds, and variable-width LZW image data in 255-byte sub-blocks. Frames are
+streamed straight from the renderer (480x480) and saved to `Pictures/ProBrushStudio`
+through `MediaStore.Images.Media`, ending in a Share dialog.
+
+**Keyframe Mode** (Animation Settings) turns the timeline into a tween editor: tap a
+frame to drop a ◆ keyframe for that layer, then set Translation X / Y, Scale, Rotation
+and Opacity in the five-slider editor. Keyframes interpolate (linear or ease-in-out)
+between frame indices; the renderer applies the sampled transform through an inverse UV
+matrix in the blend shader, so playback moves the layer on the GPU without redrawing
+any frame.
 
 ## 3D PBR painting mode
 
