@@ -73,6 +73,8 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `CropResizeOverlay.kt` | Draggable crop rectangle with corner / edge handles + size pill |
 | `StrokeStabilizer.kt` | 3-stage live stabiliser: one-euro filter, pull-string, window smoothing |
 | `MangaStudio.kt` | Manga bitmap generators: page frame, panel split, speed lines, bubbles |
+| `CameraTrackManager.kt` | Camera keyframes (zoom/pan/rotation) + 4-frame impact shake |
+| `CameraFrameOverlay.kt` | 16:9 CAM viewfinder border with badge |
 | `MangaToolOverlay.kt` | Interactive placement: knife line, focal crosshair, bubble circle |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
@@ -359,6 +361,17 @@ Chalkboard Dust) and **Water & Elements** (Ocean Ripples, Billowing Clouds, Flam
 Ember, Lightning / Crackle, Starfield / Galaxy, Bubbles) — 30 new presets, 61 in total.
 Their 256x256 tip and grain textures are generated lazily on the GL thread when a brush
 is first picked, so the library opens instantly.
+
+## Animated camera track
+
+**Camera Track** in the Animation Settings popover turns on a 16:9 CAM viewfinder
+overlay and a small bar with **◆ Set Camera Keyframe** and **Impact Shake**.
+A keyframe stores the current zoom, pan and rotation at the timeline frame;
+`CameraTrackManager.sample(frame)` interpolates between keyframes with cubic
+ease-in-out, and `Impact Shake` adds a 4-frame decaying ±18 px impulse. The renderer
+applies the sampled transform (composed around the canvas centre) both on screen during
+playback and inside `renderFrameForExport`, so MP4 and GIF exports bake in every zoom,
+pan, tilt and shake.
 
 ## Manga Studio pack
 
