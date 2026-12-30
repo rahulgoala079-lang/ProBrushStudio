@@ -36,6 +36,8 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `BrushPreset.kt` | The six built-in brushes (`BrushPresets.ALL`) and `BrushTextureKind` |
 | `BrushTextureGenerator.kt` | Procedural 256x256 brush stamp textures generated on the GL thread |
 | `BrushAdapter.kt`, `BrushStrokePreview.kt` | Brush Library list rows with a live rendered curved-stroke thumbnail |
+| `EyedropperOverlayView.kt` | Dual-ring eyedropper loupe (84dp, ring split sampled / previous colour, magnified centre) |
+| `ExportManager.kt` | PNG export through MediaStore (scoped storage) + share sheet |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
 | `ProSlider.kt` | Vertical Procreate slider (tapered thumb) for size and opacity |
@@ -67,6 +69,33 @@ flick of shrinking dabs closes the stroke.
 of the six presets with a live curved-stroke preview, name and category, plus
 Streamline / Spacing / Taper sliders and a **Reset Brush** button for the active brush.
 The eraser keeps the selected brush's stamp and feel — only the blend changes.
+
+## Tools
+
+**Brush / Smudge / Eraser** (`ToolMode`) — the three tool buttons on the right of the
+toolbar pick the mode; the active one gets a `#2C2C2E` pill and the accent tint.
+
+**GPU Smudge** — shares the active brush's stamp texture, size, spacing and
+streamline. For every dab the renderer copies the active layer patch under the
+*previous* dab into a 256x256 `carry` FBO (`PICKUP_FRAGMENT_SHADER`, masked by the
+brush stamp) and stamps that patch at the current dab (`SMUDGE_FRAGMENT_SHADER`,
+premultiplied). The colour is dragged along the stroke; the opacity slider becomes
+the smudge pull strength while Smudge is active. Strokes go through the normal undo
+snapshot.
+
+**Eyedropper loupe** — started by the middle square button in the left capsule or by
+long-pressing the canvas for 350 ms without moving. The 84dp loupe floats 60dp above
+the finger: the 12dp ring shows the live sampled colour on top and the previous
+colour below (1.5dp hairline between), the centre shows a magnified 16x16 canvas
+patch with a crosshair (`glReadPixels` on the composite FBO). Releasing scales it
+down in 150 ms, applies the colour, updates the disc and ticks the haptic.
+
+**Canvas actions (wrench, far left)** — Export PNG (with background), Export
+Transparent PNG (the Background layer is hidden for the readback so the PNG carries
+true alpha) and Reset Canvas View. Exports are 2048x2048 lossless PNGs saved to
+`Pictures/ProBrushStudio/` through `MediaStore.Images.Media` on Android 10+ (no
+storage permission), with an optional share sheet; older versions fall back to the
+public Pictures folder and then to the app's own Pictures directory.
 
 ## UI (Procreate-style)
 
