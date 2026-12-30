@@ -1142,27 +1142,27 @@
 
                 <TextView
                     android:id="@+id/mangaPanelButton"
-                    style="@style/BottomPill"
+                    style="@style/BottomPillCompact"
                     android:text="@string/manga_tab_panels" />
 
                 <TextView
                     android:id="@+id/mangaSpeedButton"
-                    style="@style/BottomPill"
+                    style="@style/BottomPillCompact"
                     android:text="@string/manga_tab_speed" />
 
                 <TextView
                     android:id="@+id/mangaBubbleButton"
-                    style="@style/BottomPill"
+                    style="@style/BottomPillCompact"
                     android:text="@string/manga_tab_bubbles" />
 
                 <TextView
                     android:id="@+id/mangaToneButton"
-                    style="@style/BottomPill"
+                    style="@style/BottomPillCompact"
                     android:text="@string/manga_tab_tones" />
 
                 <TextView
                     android:id="@+id/mangaBorderButton"
-                    style="@style/BottomPill"
+                    style="@style/BottomPillCompact"
                     android:text="@string/manga_tab_border" />
             </LinearLayout>
         </HorizontalScrollView>
