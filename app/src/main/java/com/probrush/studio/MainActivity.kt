@@ -1829,7 +1829,7 @@ class MainActivity : ComponentActivity() {
     private fun writePsd(layers: List<LayerSaveData>) {
         val w = canvasWidth
         val h = canvasHeight
-        var uri: android.net.Uri? = null
+        val uri: android.net.Uri?
         try {
             val psdLayers = ArrayList<PsdExporter.PsdLayer>()
             for (l in layers) {
