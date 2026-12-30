@@ -62,8 +62,9 @@
     <string name="transform_cancel">\u2715</string>
     <string name="adjustment_hsb">Hue, Saturation, Brightness</string>
     <string name="adjustment_color_balance">Color Balance</string>
-    <string name="adjustment_blur_soon">Gaussian Blur (coming soon)</string>
-    <string name="adjustment_bloom_soon">Bloom (coming soon)</string>
+    <string name="adjustment_gaussian_blur">Gaussian Blur</string>
+    <string name="adjustment_bloom">Bloom (Glow)</string>
+    <string name="adjustment_sharpen">Sharpen</string>
     <string name="adjustment_eye">Before</string>
     <string name="adjustment_reset">Reset</string>
     <string name="adjustment_before">Showing original</string>

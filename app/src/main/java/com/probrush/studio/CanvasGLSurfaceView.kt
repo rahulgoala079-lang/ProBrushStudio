@@ -685,10 +685,10 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         requestRender()
     }
 
-    /** Live preview with the packed HSB / colour-balance parameters. */
-    fun adjustmentPreview(params: FloatArray, compare: Boolean) {
+    /** Live preview: kind 0 HSB, 1 colour balance, 2 blur, 3 bloom, 4 sharpen. */
+    fun adjustmentPreview(kind: Int, params: FloatArray, compare: Boolean) {
         val copy = params.copyOf()
-        queueEvent { renderer.adjustmentPreview(copy, compare) }
+        queueEvent { renderer.adjustmentPreview(kind, copy, compare) }
         requestRender()
     }
 

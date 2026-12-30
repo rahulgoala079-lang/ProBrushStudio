@@ -27,15 +27,18 @@
         android:background="#22FFFFFF" />
 
     <TextView
+        android:id="@+id/adjustBlur"
         style="@style/PopoverRow"
-        android:alpha="0.38"
-        android:enabled="false"
-        android:text="@string/adjustment_blur_soon" />
+        android:text="@string/adjustment_gaussian_blur" />
 
     <TextView
+        android:id="@+id/adjustBloom"
         style="@style/PopoverRow"
-        android:alpha="0.38"
-        android:enabled="false"
-        android:text="@string/adjustment_bloom_soon" />
+        android:text="@string/adjustment_bloom" />
+
+    <TextView
+        android:id="@+id/adjustSharpen"
+        style="@style/PopoverRow"
+        android:text="@string/adjustment_sharpen" />
 
 </LinearLayout>

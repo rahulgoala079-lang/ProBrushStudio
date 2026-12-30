@@ -85,6 +85,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var adjustmentBar: View
     private lateinit var adjustmentTitle: TextView
     private lateinit var adjustmentCompareState: TextView
+    private lateinit var adjustmentRow1: View
+    private lateinit var adjustmentRow2: View
+    private lateinit var adjustmentRow3: View
     private lateinit var adjustmentLabel1: TextView
     private lateinit var adjustmentLabel2: TextView
     private lateinit var adjustmentLabel3: TextView
@@ -171,6 +174,9 @@ class MainActivity : ComponentActivity() {
         adjustmentBar = findViewById(R.id.adjustmentBar)
         adjustmentTitle = findViewById(R.id.adjustmentTitle)
         adjustmentCompareState = findViewById(R.id.adjustmentCompareState)
+        adjustmentRow1 = findViewById(R.id.adjustmentRow1)
+        adjustmentRow2 = findViewById(R.id.adjustmentRow2)
+        adjustmentRow3 = findViewById(R.id.adjustmentRow3)
         adjustmentLabel1 = findViewById(R.id.adjustmentLabel1)
         adjustmentLabel2 = findViewById(R.id.adjustmentLabel2)
         adjustmentLabel3 = findViewById(R.id.adjustmentLabel3)
@@ -698,6 +704,18 @@ class MainActivity : ComponentActivity() {
             popup.dismiss()
             startAdjustment(AdjustmentKind.COLOR_BALANCE)
         }
+        content.findViewById<TextView>(R.id.adjustBlur).setOnClickListener {
+            popup.dismiss()
+            startAdjustment(AdjustmentKind.GAUSSIAN_BLUR)
+        }
+        content.findViewById<TextView>(R.id.adjustBloom).setOnClickListener {
+            popup.dismiss()
+            startAdjustment(AdjustmentKind.BLOOM)
+        }
+        content.findViewById<TextView>(R.id.adjustSharpen).setOnClickListener {
+            popup.dismiss()
+            startAdjustment(AdjustmentKind.SHARPEN)
+        }
         popup.setOnDismissListener { adjustmentsPopup = null }
         popup.showAsDropDown(adjustmentsButton, 0, (6f * density).toInt())
         adjustmentsPopup = popup
@@ -738,19 +756,27 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applySeekValue(index: Int, progress: Int) {
-        if (adjustment.kind == AdjustmentKind.HSB) {
-            when (index) {
+        when (adjustment.kind) {
+            AdjustmentKind.HSB -> when (index) {
                 0 -> adjustment.hueShift = (progress - 180).toFloat()
                 1 -> adjustment.saturation = progress / 100f
                 2 -> adjustment.brightness = (progress - 100) / 100f
             }
-        } else {
-            val v = (progress - 100) / 100f
-            when (index) {
-                0 -> adjustment.redCyan = v
-                1 -> adjustment.greenMagenta = v
-                2 -> adjustment.blueYellow = v
+            AdjustmentKind.COLOR_BALANCE -> {
+                val v = (progress - 100) / 100f
+                when (index) {
+                    0 -> adjustment.redCyan = v
+                    1 -> adjustment.greenMagenta = v
+                    2 -> adjustment.blueYellow = v
+                }
             }
+            AdjustmentKind.GAUSSIAN_BLUR -> adjustment.blurRadius = progress / 100f
+            AdjustmentKind.BLOOM -> when (index) {
+                0 -> adjustment.bloomThreshold = progress / 100f
+                1 -> adjustment.bloomSize = progress / 100f
+                2 -> adjustment.bloomBurn = progress / 100f
+            }
+            AdjustmentKind.SHARPEN -> adjustment.sharpen = progress / 100f
         }
         updateAdjustmentLabels()
         updateAdjustmentPreview()
@@ -778,32 +804,73 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun configureAdjustmentSliders() {
-        if (adjustment.kind == AdjustmentKind.HSB) {
-            adjustmentSeek1.max = 360
-            adjustmentSeek1.progress = (adjustment.hueShift + 180f).roundToInt()
-            adjustmentSeek2.max = 200
-            adjustmentSeek2.progress = (adjustment.saturation * 100f).roundToInt()
-            adjustmentSeek3.max = 200
-            adjustmentSeek3.progress = ((adjustment.brightness + 1f) * 100f).roundToInt()
-        } else {
-            adjustmentSeek1.max = 200
-            adjustmentSeek1.progress = ((adjustment.redCyan + 1f) * 100f).roundToInt()
-            adjustmentSeek2.max = 200
-            adjustmentSeek2.progress = ((adjustment.greenMagenta + 1f) * 100f).roundToInt()
-            adjustmentSeek3.max = 200
-            adjustmentSeek3.progress = ((adjustment.blueYellow + 1f) * 100f).roundToInt()
+        adjustmentRow1.visibility = View.VISIBLE
+        adjustmentRow2.visibility = View.VISIBLE
+        adjustmentRow3.visibility = View.VISIBLE
+
+        when (adjustment.kind) {
+            AdjustmentKind.HSB -> {
+                adjustmentSeek1.max = 360
+                adjustmentSeek1.progress = (adjustment.hueShift + 180f).roundToInt()
+                adjustmentSeek2.max = 200
+                adjustmentSeek2.progress = (adjustment.saturation * 100f).roundToInt()
+                adjustmentSeek3.max = 200
+                adjustmentSeek3.progress = ((adjustment.brightness + 1f) * 100f).roundToInt()
+            }
+            AdjustmentKind.COLOR_BALANCE -> {
+                adjustmentSeek1.max = 200
+                adjustmentSeek1.progress = ((adjustment.redCyan + 1f) * 100f).roundToInt()
+                adjustmentSeek2.max = 200
+                adjustmentSeek2.progress = ((adjustment.greenMagenta + 1f) * 100f).roundToInt()
+                adjustmentSeek3.max = 200
+                adjustmentSeek3.progress = ((adjustment.blueYellow + 1f) * 100f).roundToInt()
+            }
+            AdjustmentKind.GAUSSIAN_BLUR -> {
+                adjustmentRow2.visibility = View.GONE
+                adjustmentRow3.visibility = View.GONE
+                adjustmentSeek1.max = 100
+                adjustmentSeek1.progress = (adjustment.blurRadius * 100f).roundToInt()
+            }
+            AdjustmentKind.BLOOM -> {
+                adjustmentSeek1.max = 100
+                adjustmentSeek1.progress = (adjustment.bloomThreshold * 100f).roundToInt()
+                adjustmentSeek2.max = 100
+                adjustmentSeek2.progress = (adjustment.bloomSize * 100f).roundToInt()
+                adjustmentSeek3.max = 100
+                adjustmentSeek3.progress = (adjustment.bloomBurn * 100f).roundToInt()
+            }
+            AdjustmentKind.SHARPEN -> {
+                adjustmentRow2.visibility = View.GONE
+                adjustmentRow3.visibility = View.GONE
+                adjustmentSeek1.max = 100
+                adjustmentSeek1.progress = (adjustment.sharpen * 100f).roundToInt()
+            }
         }
     }
 
     private fun updateAdjustmentLabels() {
-        if (adjustment.kind == AdjustmentKind.HSB) {
-            adjustmentLabel1.text = "Hue  " + signed(adjustment.hueShift.roundToInt()) + "\u00B0"
-            adjustmentLabel2.text = "Saturation  " + (adjustment.saturation * 100f).roundToInt() + "%"
-            adjustmentLabel3.text = "Brightness  " + signed((adjustment.brightness * 100f).roundToInt()) + "%"
-        } else {
-            adjustmentLabel1.text = "Cyan / Red  " + signed((adjustment.redCyan * 100f).roundToInt())
-            adjustmentLabel2.text = "Magenta / Green  " + signed((adjustment.greenMagenta * 100f).roundToInt())
-            adjustmentLabel3.text = "Yellow / Blue  " + signed((adjustment.blueYellow * 100f).roundToInt())
+        when (adjustment.kind) {
+            AdjustmentKind.HSB -> {
+                adjustmentLabel1.text = "Hue  " + signed(adjustment.hueShift.roundToInt()) + "\u00B0"
+                adjustmentLabel2.text = "Saturation  " + (adjustment.saturation * 100f).roundToInt() + "%"
+                adjustmentLabel3.text = "Brightness  " + signed((adjustment.brightness * 100f).roundToInt()) + "%"
+            }
+            AdjustmentKind.COLOR_BALANCE -> {
+                adjustmentLabel1.text = "Cyan / Red  " + signed((adjustment.redCyan * 100f).roundToInt())
+                adjustmentLabel2.text = "Magenta / Green  " + signed((adjustment.greenMagenta * 100f).roundToInt())
+                adjustmentLabel3.text = "Yellow / Blue  " + signed((adjustment.blueYellow * 100f).roundToInt())
+            }
+            AdjustmentKind.GAUSSIAN_BLUR -> {
+                adjustmentLabel1.text = "Blur  " + (adjustment.blurRadius * 100f).roundToInt() + "%"
+            }
+            AdjustmentKind.BLOOM -> {
+                adjustmentLabel1.text = "Threshold  " + (adjustment.bloomThreshold * 100f).roundToInt() + "%"
+                adjustmentLabel2.text = "Size  " + (adjustment.bloomSize * 100f).roundToInt() + "%"
+                adjustmentLabel3.text = "Burn  " + (adjustment.bloomBurn * 100f).roundToInt() + "%"
+            }
+            AdjustmentKind.SHARPEN -> {
+                adjustmentLabel1.text = "Sharpen  " + (adjustment.sharpen * 100f).roundToInt() + "%"
+            }
         }
     }
 
@@ -811,7 +878,7 @@ class MainActivity : ComponentActivity() {
 
     private fun updateAdjustmentPreview() {
         adjustment.toParams(adjustmentParams)
-        canvasView.adjustmentPreview(adjustmentParams, adjustment.compare)
+        canvasView.adjustmentPreview(adjustment.kind.id, adjustmentParams, adjustment.compare)
     }
 
     private fun applyAdjustment() {

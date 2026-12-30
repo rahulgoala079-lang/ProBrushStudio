@@ -286,6 +286,7 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/adjustmentRow1"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
@@ -307,6 +308,7 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/adjustmentRow2"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
@@ -327,6 +329,7 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/adjustmentRow3"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"

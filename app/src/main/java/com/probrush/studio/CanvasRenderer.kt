@@ -235,6 +235,95 @@ void main() {
 }
 """
 
+        // ---- separable gaussian blur (one pass; uDir picks horizontal or vertical) ----
+        private const val BLUR_FRAGMENT_SHADER = """#version 300 es
+precision mediump float;
+in vec2 vUv;
+uniform sampler2D uSrc;
+uniform vec2 uTexel;
+uniform vec2 uDir;
+uniform float uRadius;
+out vec4 fragColor;
+void main() {
+    float radius = max(uRadius, 0.5);
+    float sigma = max(radius * 0.45, 0.0001);
+    vec4 sum = vec4(0.0);
+    float wSum = 0.0;
+    for (int i = -8; i <= 8; i++) {
+        float d = float(i) / 8.0 * radius;
+        float w = exp(-0.5 * (d * d) / (sigma * sigma));
+        sum += texture(uSrc, vUv + uDir * uTexel * d) * w;
+        wSum += w;
+    }
+    fragColor = sum / wSum;
+}
+"""
+
+        // ---- bloom step 1: extract bright highlights ----------------------------
+        private const val BLOOM_EXTRACT_FRAGMENT_SHADER = """#version 300 es
+precision mediump float;
+in vec2 vUv;
+uniform sampler2D uSrc;
+uniform float uThreshold;
+out vec4 fragColor;
+void main() {
+    vec4 c = texture(uSrc, vUv);
+    float a = c.a;
+    if (a <= 0.0001) {
+        fragColor = vec4(0.0);
+        return;
+    }
+    vec3 rgb = c.rgb / a;
+    float lum = dot(rgb, vec3(0.299, 0.587, 0.114));
+    float k = smoothstep(uThreshold, min(1.0, uThreshold + 0.35), lum);
+    fragColor = vec4(rgb * k * a, a * k);
+}
+"""
+
+        // ---- bloom step 3: add the blurred glow back over the source -------------
+        private const val BLOOM_COMPOSITE_FRAGMENT_SHADER = """#version 300 es
+precision mediump float;
+in vec2 vUv;
+uniform sampler2D uSrc;
+uniform sampler2D uGlow;
+uniform float uBurn;
+out vec4 fragColor;
+void main() {
+    vec4 s = texture(uSrc, vUv);
+    vec4 g = texture(uGlow, vUv);
+    vec3 rgb = s.rgb + g.rgb * uBurn * 1.8;
+    float a = clamp(s.a + g.a * uBurn, 0.0, 1.0);
+    rgb = min(rgb, vec3(a));
+    fragColor = vec4(rgb, a);
+}
+"""
+
+        // ---- 3x3 unsharp-mask sharpen --------------------------------------------
+        private const val SHARPEN_FRAGMENT_SHADER = """#version 300 es
+precision mediump float;
+in vec2 vUv;
+uniform sampler2D uSrc;
+uniform vec2 uTexel;
+uniform float uAmount;
+out vec4 fragColor;
+void main() {
+    vec4 c = texture(uSrc, vUv);
+    vec4 n = texture(uSrc, vUv + vec2(0.0, -uTexel.y));
+    vec4 s = texture(uSrc, vUv + vec2(0.0, uTexel.y));
+    vec4 w = texture(uSrc, vUv + vec2(-uTexel.x, 0.0));
+    vec4 e = texture(uSrc, vUv + vec2(uTexel.x, 0.0));
+    vec4 nw = texture(uSrc, vUv + vec2(-uTexel.x, -uTexel.y));
+    vec4 ne = texture(uSrc, vUv + vec2(uTexel.x, -uTexel.y));
+    vec4 sw = texture(uSrc, vUv + vec2(-uTexel.x, uTexel.y));
+    vec4 se = texture(uSrc, vUv + vec2(uTexel.x, uTexel.y));
+    vec4 blur = (n + s + w + e + nw + ne + sw + se) * 0.125;
+    vec4 sharp = c + (c - blur) * (uAmount * 2.5);
+    sharp.a = clamp(sharp.a, 0.0, 1.0);
+    sharp.rgb = clamp(sharp.rgb, vec3(0.0), vec3(sharp.a));
+    fragColor = sharp;
+}
+"""
+
         // ---- selection: flat white fill (stencil mask) -------------------------
         private const val FLAT_FRAGMENT_SHADER = """#version 300 es
 precision mediump float;
@@ -494,6 +583,36 @@ void main() {
     private var uAdjBalance = -1
     private var adjActive = false
 
+    // multi-pass blur / bloom targets
+    private var blurFboA = 0
+    private var blurTexA = 0
+    private var blurFboB = 0
+    private var blurTexB = 0
+    private var blurProgram = 0
+    private var bloomExtractProgram = 0
+    private var bloomCompositeProgram = 0
+    private var sharpenProgram = 0
+    private var uBlurMatrix = -1
+    private var uBlurSize = -1
+    private var uBlurSrc = -1
+    private var uBlurTexel = -1
+    private var uBlurDir = -1
+    private var uBlurRadius = -1
+    private var uBloomExtractMatrix = -1
+    private var uBloomExtractSize = -1
+    private var uBloomExtractSrc = -1
+    private var uBloomExtractThreshold = -1
+    private var uBloomCompMatrix = -1
+    private var uBloomCompSize = -1
+    private var uBloomCompSrc = -1
+    private var uBloomCompGlow = -1
+    private var uBloomCompBurn = -1
+    private var uSharpenMatrix = -1
+    private var uSharpenSize = -1
+    private var uSharpenSrc = -1
+    private var uSharpenTexel = -1
+    private var uSharpenAmount = -1
+
     // ---- selection / transform ------------------------------------------------
     private var selMaskFbo = 0
     private var selMaskTex = 0
@@ -600,6 +719,7 @@ void main() {
         buildGuideProgram()
         createSelectionTargets()
         createAdjustmentTarget()
+        createBlurTargets()
 
         layers.initialize()
         undoManager = UndoManager(layers, CANVAS_SIZE, CANVAS_SIZE)
@@ -981,7 +1101,7 @@ void main() {
         }
         layers.release()
 
-        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, blendProgram, shadowProgram, smudgeProgram, pickupProgram, lineProgram, flatProgram, selLiftProgram, selEraseProgram, adjProgram)) {
+        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, blendProgram, shadowProgram, smudgeProgram, pickupProgram, lineProgram, flatProgram, selLiftProgram, selEraseProgram, adjProgram, blurProgram, bloomExtractProgram, bloomCompositeProgram, sharpenProgram)) {
             if (p != 0) GLES30.glDeleteProgram(p)
         }
         brushProgram = 0
@@ -996,6 +1116,10 @@ void main() {
         selLiftProgram = 0
         selEraseProgram = 0
         adjProgram = 0
+        blurProgram = 0
+        bloomExtractProgram = 0
+        bloomCompositeProgram = 0
+        sharpenProgram = 0
         guideVertexCount = 0
 
         val buffers = intArrayOf(quadVbo, brushQuadVbo, instanceVbo, lineVbo, polyVbo)
@@ -1008,7 +1132,7 @@ void main() {
         lineVbo = 0
         polyVbo = 0
 
-        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex[0], carryTex[1], selMaskTex, selTex, adjSourceTex)
+        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex[0], carryTex[1], selMaskTex, selTex, adjSourceTex, blurTexA, blurTexB)
         for (t in textures) {
             if (t != 0) GLES30.glDeleteTextures(1, intArrayOf(t), 0)
         }
@@ -1024,7 +1148,7 @@ void main() {
         carryIndex = 0
         compositeTex = 0
 
-        val fbos = intArrayOf(compFboA, compFboB, thumbFbo, carryFbo[0], carryFbo[1], selMaskFbo, selFbo, adjSourceFbo)
+        val fbos = intArrayOf(compFboA, compFboB, thumbFbo, carryFbo[0], carryFbo[1], selMaskFbo, selFbo, adjSourceFbo, blurFboA, blurFboB)
         for (f in fbos) {
             if (f != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(f), 0)
         }
@@ -1039,6 +1163,10 @@ void main() {
         selTex = 0
         adjSourceFbo = 0
         adjSourceTex = 0
+        blurFboA = 0
+        blurFboB = 0
+        blurTexA = 0
+        blurTexB = 0
         adjActive = false
         if (selStencilRb != 0) {
             GLES30.glDeleteRenderbuffers(1, intArrayOf(selStencilRb), 0)
@@ -1079,6 +1207,10 @@ void main() {
         selLiftProgram = linkProgram(QUAD_VERTEX_SHADER, SEL_LIFT_FRAGMENT_SHADER)
         selEraseProgram = linkProgram(QUAD_VERTEX_SHADER, SEL_ERASE_FRAGMENT_SHADER)
         adjProgram = linkProgram(QUAD_VERTEX_SHADER, ADJUST_FRAGMENT_SHADER)
+        blurProgram = linkProgram(QUAD_VERTEX_SHADER, BLUR_FRAGMENT_SHADER)
+        bloomExtractProgram = linkProgram(QUAD_VERTEX_SHADER, BLOOM_EXTRACT_FRAGMENT_SHADER)
+        bloomCompositeProgram = linkProgram(QUAD_VERTEX_SHADER, BLOOM_COMPOSITE_FRAGMENT_SHADER)
+        sharpenProgram = linkProgram(QUAD_VERTEX_SHADER, SHARPEN_FRAGMENT_SHADER)
 
         if (brushProgram != 0) {
             uBrushViewProj = GLES30.glGetUniformLocation(brushProgram, "uViewProj")
@@ -1137,6 +1269,34 @@ void main() {
             uAdjSat = GLES30.glGetUniformLocation(adjProgram, "uSat")
             uAdjBright = GLES30.glGetUniformLocation(adjProgram, "uBright")
             uAdjBalance = GLES30.glGetUniformLocation(adjProgram, "uBalance")
+        }
+        if (blurProgram != 0) {
+            uBlurMatrix = GLES30.glGetUniformLocation(blurProgram, "uMatrix")
+            uBlurSize = GLES30.glGetUniformLocation(blurProgram, "uSize")
+            uBlurSrc = GLES30.glGetUniformLocation(blurProgram, "uSrc")
+            uBlurTexel = GLES30.glGetUniformLocation(blurProgram, "uTexel")
+            uBlurDir = GLES30.glGetUniformLocation(blurProgram, "uDir")
+            uBlurRadius = GLES30.glGetUniformLocation(blurProgram, "uRadius")
+        }
+        if (bloomExtractProgram != 0) {
+            uBloomExtractMatrix = GLES30.glGetUniformLocation(bloomExtractProgram, "uMatrix")
+            uBloomExtractSize = GLES30.glGetUniformLocation(bloomExtractProgram, "uSize")
+            uBloomExtractSrc = GLES30.glGetUniformLocation(bloomExtractProgram, "uSrc")
+            uBloomExtractThreshold = GLES30.glGetUniformLocation(bloomExtractProgram, "uThreshold")
+        }
+        if (bloomCompositeProgram != 0) {
+            uBloomCompMatrix = GLES30.glGetUniformLocation(bloomCompositeProgram, "uMatrix")
+            uBloomCompSize = GLES30.glGetUniformLocation(bloomCompositeProgram, "uSize")
+            uBloomCompSrc = GLES30.glGetUniformLocation(bloomCompositeProgram, "uSrc")
+            uBloomCompGlow = GLES30.glGetUniformLocation(bloomCompositeProgram, "uGlow")
+            uBloomCompBurn = GLES30.glGetUniformLocation(bloomCompositeProgram, "uBurn")
+        }
+        if (sharpenProgram != 0) {
+            uSharpenMatrix = GLES30.glGetUniformLocation(sharpenProgram, "uMatrix")
+            uSharpenSize = GLES30.glGetUniformLocation(sharpenProgram, "uSize")
+            uSharpenSrc = GLES30.glGetUniformLocation(sharpenProgram, "uSrc")
+            uSharpenTexel = GLES30.glGetUniformLocation(sharpenProgram, "uTexel")
+            uSharpenAmount = GLES30.glGetUniformLocation(sharpenProgram, "uAmount")
         }
         if (flatProgram != 0) {
             uFlatMatrix = GLES30.glGetUniformLocation(flatProgram, "uMatrix")
@@ -2126,6 +2286,16 @@ void main() {
         adjActive = false
     }
 
+    /** Two 2048x2048 targets for the separable blur ping-pong (also used by bloom). */
+    private fun createBlurTargets() {
+        val a = createTarget()
+        blurFboA = a[0]
+        blurTexA = a[1]
+        val b = createTarget()
+        blurFboB = b[0]
+        blurTexB = b[1]
+    }
+
     /** Starts an adjustment session: clones the active layer and pushes an undo entry. */
     fun adjustmentBegin() {
         val layer = layers.activeLayer ?: return
@@ -2139,38 +2309,161 @@ void main() {
     }
 
     /**
-     * Live preview: renders the adjustment shader from the untouched source texture into
-     * the active layer FBO. With [compare] the original source is shown instead.
-     * params = [hueDegrees, saturation, brightness, redCyan, greenMagenta, blueYellow].
+     * Live preview: renders the selected adjustment from the untouched source texture
+     * into the active layer FBO. With [compare] the original source is shown instead.
+     * kind: 0 HSB, 1 colour balance, 2 gaussian blur, 3 bloom, 4 sharpen.
+     * params = [hue, sat, bright, balR, balG, balB, blur, bloomThreshold, bloomSize, bloomBurn, sharpen].
      */
-    fun adjustmentPreview(params: FloatArray, compare: Boolean) {
+    fun adjustmentPreview(kind: Int, params: FloatArray, compare: Boolean) {
         val layer = layers.activeLayer ?: return
         if (!adjActive || layer.isBackground) return
 
         if (compare || adjProgram == 0) {
             blitTexture(adjSourceTex, layer.fbo)
         } else {
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, layer.fbo)
-            GLES30.glViewport(0, 0, CANVAS_SIZE, CANVAS_SIZE)
-            GLES30.glDisable(GLES30.GL_BLEND)
-            GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
-            GLES30.glUseProgram(adjProgram)
-            GLES30.glUniformMatrix4fv(uAdjMatrix, 1, false, unitToNdc, 0)
-            GLES30.glUniform2f(uAdjSize, 1f, 1f)
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, adjSourceTex)
-            GLES30.glUniform1i(uAdjSrc, 0)
-            GLES30.glUniform1f(uAdjHue, params[0])
-            GLES30.glUniform1f(uAdjSat, params[1])
-            GLES30.glUniform1f(uAdjBright, params[2])
-            GLES30.glUniform3f(uAdjBalance, params[3], params[4], params[5])
-            drawUnitQuad()
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            when (kind) {
+                2 -> renderBlur(layer.fbo, params[6])
+                3 -> renderBloom(layer.fbo, params[7], params[8], params[9])
+                4 -> renderSharpen(layer.fbo, params[10])
+                else -> renderColorAdjust(layer.fbo, params)
+            }
         }
         compositeDirty = true
     }
 
-    /** Bakes the preview: the layer already holds the adjusted pixels. */
+    /** HSB + colour balance preview (kind 0 / 1). */
+    private fun renderColorAdjust(targetFbo: Int, params: FloatArray) {
+        beginFullscreen(adjProgram, uAdjMatrix, uAdjSize, targetFbo)
+        bindTex(0, adjSourceTex)
+        GLES30.glUniform1i(uAdjSrc, 0)
+        GLES30.glUniform1f(uAdjHue, params[0])
+        GLES30.glUniform1f(uAdjSat, params[1])
+        GLES30.glUniform1f(uAdjBright, params[2])
+        GLES30.glUniform3f(uAdjBalance, params[3], params[4], params[5])
+        drawUnitQuad()
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+    }
+
+    /**
+     * Two-pass separable gaussian blur: horizontal pass into the ping-pong FBO, then
+     * vertical pass into [targetFbo]. Radius is 0..64 px; the kernel is normalised so
+     * premultiplied alpha blurs softly without darkening transparent edges.
+     */
+    private fun renderBlur(targetFbo: Int, radius01: Float) {
+        val radius = radius01.coerceIn(0f, 1f) * 64f
+        if (radius < 0.5f || blurProgram == 0 || blurFboA == 0) {
+            blitTexture(adjSourceTex, targetFbo)
+            return
+        }
+        val texel = 1f / CANVAS_SIZE
+
+        // Pass 1: horizontal (source -> blurFboA)
+        beginFullscreen(blurProgram, uBlurMatrix, uBlurSize, blurFboA)
+        bindTex(0, adjSourceTex)
+        GLES30.glUniform1i(uBlurSrc, 0)
+        GLES30.glUniform2f(uBlurTexel, texel, texel)
+        GLES30.glUniform2f(uBlurDir, 1f, 0f)
+        GLES30.glUniform1f(uBlurRadius, radius)
+        drawUnitQuad()
+
+        // Pass 2: vertical (blurTexA -> targetFbo)
+        beginFullscreen(blurProgram, uBlurMatrix, uBlurSize, targetFbo)
+        bindTex(0, blurTexA)
+        GLES30.glUniform1i(uBlurSrc, 0)
+        GLES30.glUniform2f(uBlurTexel, texel, texel)
+        GLES30.glUniform2f(uBlurDir, 0f, 1f)
+        GLES30.glUniform1f(uBlurRadius, radius)
+        drawUnitQuad()
+
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+    }
+
+    /**
+     * Bloom: (1) extract highlights above the threshold, (2) blur them horizontally and
+     * vertically, (3) add the glow back over the source (screen/add with burn strength).
+     */
+    private fun renderBloom(targetFbo: Int, threshold: Float, size: Float, burn: Float) {
+        if (bloomExtractProgram == 0 || bloomCompositeProgram == 0 || blurProgram == 0 ||
+            blurFboA == 0 || blurFboB == 0
+        ) {
+            blitTexture(adjSourceTex, targetFbo)
+            return
+        }
+        val radius = 6f + size.coerceIn(0f, 1f) * 58f
+        val texel = 1f / CANVAS_SIZE
+
+        // 1. bright extract -> blurFboA
+        beginFullscreen(bloomExtractProgram, uBloomExtractMatrix, uBloomExtractSize, blurFboA)
+        bindTex(0, adjSourceTex)
+        GLES30.glUniform1i(uBloomExtractSrc, 0)
+        GLES30.glUniform1f(uBloomExtractThreshold, threshold.coerceIn(0f, 0.99f))
+        drawUnitQuad()
+
+        // 2a. horizontal blur: blurTexA -> blurFboB
+        beginFullscreen(blurProgram, uBlurMatrix, uBlurSize, blurFboB)
+        bindTex(0, blurTexA)
+        GLES30.glUniform1i(uBlurSrc, 0)
+        GLES30.glUniform2f(uBlurTexel, texel, texel)
+        GLES30.glUniform2f(uBlurDir, 1f, 0f)
+        GLES30.glUniform1f(uBlurRadius, radius)
+        drawUnitQuad()
+
+        // 2b. vertical blur: blurTexB -> blurFboA
+        beginFullscreen(blurProgram, uBlurMatrix, uBlurSize, blurFboA)
+        bindTex(0, blurTexB)
+        GLES30.glUniform1i(uBlurSrc, 0)
+        GLES30.glUniform2f(uBlurTexel, texel, texel)
+        GLES30.glUniform2f(uBlurDir, 0f, 1f)
+        GLES30.glUniform1f(uBlurRadius, radius)
+        drawUnitQuad()
+
+        // 3. composite source + glow -> targetFbo
+        beginFullscreen(bloomCompositeProgram, uBloomCompMatrix, uBloomCompSize, targetFbo)
+        bindTex(0, adjSourceTex)
+        GLES30.glUniform1i(uBloomCompSrc, 0)
+        bindTex(1, blurTexA)
+        GLES30.glUniform1i(uBloomCompGlow, 1)
+        GLES30.glUniform1f(uBloomCompBurn, burn.coerceIn(0f, 1f))
+        drawUnitQuad()
+
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+    }
+
+    /** 3x3 unsharp-mask sharpen (amount 0..1). */
+    private fun renderSharpen(targetFbo: Int, amount: Float) {
+        if (sharpenProgram == 0 || amount <= 0.001f) {
+            blitTexture(adjSourceTex, targetFbo)
+            return
+        }
+        beginFullscreen(sharpenProgram, uSharpenMatrix, uSharpenSize, targetFbo)
+        bindTex(0, adjSourceTex)
+        GLES30.glUniform1i(uSharpenSrc, 0)
+        GLES30.glUniform2f(uSharpenTexel, 1f / CANVAS_SIZE, 1f / CANVAS_SIZE)
+        GLES30.glUniform1f(uSharpenAmount, amount.coerceIn(0f, 1f))
+        drawUnitQuad()
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+    }
+
+    /** Binds a fullscreen-quad program targeting [targetFbo] at canvas size. */
+    private fun beginFullscreen(program: Int, matrixLoc: Int, sizeLoc: Int, targetFbo: Int) {
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, targetFbo)
+        GLES30.glViewport(0, 0, CANVAS_SIZE, CANVAS_SIZE)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        GLES30.glUseProgram(program)
+        GLES30.glUniformMatrix4fv(matrixLoc, 1, false, unitToNdc, 0)
+        GLES30.glUniform2f(sizeLoc, 1f, 1f)
+    }
+
+    private fun bindTex(unit: Int, texture: Int) {
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + unit)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture)
+    }
+
+    /** Bakes the preview: the layer already holds the adjusted pixels. */    /** Bakes the preview: the layer already holds the adjusted pixels. */
     fun adjustmentApply() {
         adjActive = false
         compositeDirty = true
