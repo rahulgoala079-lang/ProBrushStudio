@@ -52,6 +52,8 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `ProjectStorageManager.kt` | `project.json` + `layer_<id>.png` + `thumbnail.png` per project |
 | `ColorDropManager.kt` | Scanline flood fill with a soft-edged threshold (ColorDrop) |
 | `TextToolManager.kt` | Typography state + text rasteriser (5 fonts, tracking, alignment) |
+| `AnimationManager.kt` | Animation Assist state (FPS, onion skin, hold durations, playback mode) |
+| `AnimationExporter.kt` | Streaming 1080p H.264 animation encoder (MediaCodec + MediaMuxer) |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
 | `ProSlider.kt` | Vertical Procreate slider (tapered thumb) for size and opacity |
@@ -137,6 +139,22 @@ instances (mirrored or rotated about the canvas centre) before the single instan
 draw call, so all copies render together. The guide lines are a screen-space overlay
 (`#8038BDF8`, drawn with a tiny line shader over the viewport) — they never touch the
 layer FBOs or the exported PNG.
+
+## Animation Assist
+
+Canvas Actions ▸ **Animation Assist** turns the paint layers into animation frames and
+shows a floating timeline (`#F21C1C1E`, 18dp, `#323236` border): Play/Pause, Settings,
+a scrollable strip of 44dp frame thumbnails (blue `#0A84FF` border on the active frame),
+long-press for **Duplicate Frame / Hold Duration (1–10) / Delete Frame**, and **+ Frame**
+to add a blank frame after the current one.
+
+While paused the compositor draws **onion skins**: up to 3 previous frames tinted
+`#FF453A` and 3 next frames tinted `#30D158` at 35% / 20% / 10% alpha (scaled by the
+Onion Skin Opacity setting), with the active frame at full colour on top. Settings holds
+**FPS (1–30, default 12)**, **Onion Skin Frames (0–3)**, **Onion Skin Opacity**,
+**Playback Mode** (Loop / Ping-Pong / One Shot) and **Export Animation (MP4)** — each
+frame is rendered over the background at 1080×1080, streamed into MediaCodec and muxed
+to `Movies/ProBrushStudio`, with a Share dialog at the end.
 
 ## Step 11: ColorDrop, text tool, first-launch canvas
 
