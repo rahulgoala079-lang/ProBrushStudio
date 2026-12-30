@@ -3,6 +3,8 @@ package com.probrush.studio
 import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.os.SystemClock
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -433,6 +435,10 @@ class MainActivity : ComponentActivity() {
         transformModeWarp = findViewById(R.id.transformModeWarp)
         wireCurvesAndFilters()
         wireMangaStudio()
+        findViewById<ImageView>(R.id.rotateButton).setOnClickListener {
+            tick(it)
+            toggleScreenOrientation()
+        }
         findViewById<ImageView>(R.id.stabilizerButton).setOnClickListener {
             showStabilizerPopover()
         }
@@ -841,6 +847,10 @@ class MainActivity : ComponentActivity() {
         content.findViewById<TextView>(R.id.actionAnimationAssist).setOnClickListener {
             popup.dismiss()
             toggleAnimationAssist()
+        }
+        content.findViewById<TextView>(R.id.actionRotateScreen).setOnClickListener {
+            popup.dismiss()
+            toggleScreenOrientation()
         }
         content.findViewById<TextView>(R.id.actionMangaStudio).setOnClickListener {
             popup.dismiss()
@@ -2323,6 +2333,27 @@ class MainActivity : ComponentActivity() {
         popup.setOnDismissListener { pbrMaterialPopup = null }
         popup.showAsDropDown(findViewById(R.id.pbrMaterialButton), 0, (4f * density).toInt())
         pbrMaterialPopup = popup
+    }
+
+    // =====================================================================
+    // One-tap landscape / portrait orientation toggle (no reload, no data loss)
+    // =====================================================================
+
+    private fun toggleScreenOrientation() {
+        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        requestedOrientation = if (landscape) {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+    }
+
+    /** configChanges keeps the activity and GL state alive; just re-fit the camera. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        canvasView.refitAfterRotation()
+        // Re-apply the immersive bars for the new window insets.
+        applyImmersiveMode()
     }
 
     // =====================================================================

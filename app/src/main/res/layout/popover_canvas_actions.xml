@@ -38,6 +38,11 @@
         android:text="@string/action_animation_assist" />
 
     <TextView
+        android:id="@+id/actionRotateScreen"
+        style="@style/PopoverRow"
+        android:text="@string/action_rotate_screen_full" />
+
+    <TextView
         android:id="@+id/actionMangaStudio"
         style="@style/PopoverRow"
         android:text="@string/action_manga_studio" />

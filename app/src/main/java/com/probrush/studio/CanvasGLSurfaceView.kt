@@ -1224,6 +1224,14 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     }
 
     /** Springs the camera back to the whole canvas, centred and unrotated. */
+    /** Re-fits the camera to the new viewport after a screen rotation. */
+    fun refitAfterRotation() {
+        post {
+            animateCameraToFit()
+            requestRender()
+        }
+    }
+
     fun resetView() {
         animateCameraToFit()
     }
