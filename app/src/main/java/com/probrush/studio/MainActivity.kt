@@ -76,7 +76,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var selectionOverlay: SelectionOverlayView
     private lateinit var selectionBar: View
     private lateinit var transformBar: View
-    private lateinit var selectionButton: ImageView
 
     private var actionsPopup: PopupWindow? = null
     private var layerOptionsDialog: AlertDialog? = null

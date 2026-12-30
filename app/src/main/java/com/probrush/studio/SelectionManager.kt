@@ -10,9 +10,9 @@ import kotlin.math.sin
 
 /** How the user draws a selection. */
 enum class SelectionMode(val label: String) {
-    FREEHAND,
-    RECTANGLE,
-    ALL
+    FREEHAND("Lasso"),
+    RECTANGLE("Rect"),
+    ALL("All")
 }
 
 /**
