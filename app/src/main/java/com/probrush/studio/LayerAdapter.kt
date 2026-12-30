@@ -9,6 +9,8 @@ import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.CheckBox
 import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 
 /**
@@ -63,6 +65,35 @@ class LayerAdapter(private val context: Context) : BaseAdapter() {
         if (groupId == 0) return
         if (!collapsedGroups.add(groupId)) collapsedGroups.remove(groupId)
         rebuildVisible()
+    }
+
+    /** Inline accordion callbacks. */
+    var onBlendSelected: ((Int, BlendMode) -> Unit)? = null
+    var onAccordionOpacity: ((Int, Float) -> Unit)? = null
+    var onSwipeAction: ((Int, String) -> Unit)? = null
+
+    private var expandedLayerId: Int = -1
+
+    private fun blendLetter(mode: BlendMode): String = when (mode) {
+        BlendMode.NORMAL -> "N"
+        BlendMode.MULTIPLY -> "M"
+        BlendMode.SCREEN -> "S"
+        BlendMode.OVERLAY -> "O"
+        BlendMode.ADD -> "A"
+        BlendMode.COLOR_DODGE -> "Cd"
+        BlendMode.DARKEN -> "Dk"
+        BlendMode.COLOR_BURN -> "Cb"
+        BlendMode.LINEAR_BURN -> "Lb"
+        BlendMode.LIGHTEN -> "Lt"
+        BlendMode.LIGHTER_COLOR -> "Lc"
+        BlendMode.SOFT_LIGHT -> "Sl"
+        BlendMode.HARD_LIGHT -> "Hl"
+        BlendMode.DIFFERENCE -> "Di"
+        BlendMode.EXCLUSION -> "Ex"
+        BlendMode.HUE -> "Hu"
+        BlendMode.SATURATION -> "Sa"
+        BlendMode.COLOR -> "Co"
+        BlendMode.LUMINOSITY -> "Lu"
     }
 
     fun setThumbnail(layerId: Int, bitmap: Bitmap) {
