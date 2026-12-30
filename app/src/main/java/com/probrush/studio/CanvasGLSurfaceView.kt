@@ -184,6 +184,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         const val MODE_SHAPE_EDIT = 5
         const val MODE_SELECT_DRAFT = 6
         const val MODE_SELECT_TRANSFORM = 7
+        const val MODE_LIQUIFY = 8
         const val QUICK_SHAPE_HOLD_MS = 400L
         const val MAX_STROKE_POINTS = 4000
 
@@ -243,6 +244,15 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
 
     /** Fired on the UI thread with a fresh 256x256 overview of the artwork. */
     var onReferenceBitmap: ((Bitmap) -> Unit)? = null
+
+    /** Fired on the UI thread with a 720x720 time-lapse keyframe. */
+    var onTimeLapseFrame: ((Bitmap) -> Unit)? = null
+
+    /** Liquify warp state (mode, size, strength, active). */
+    val liquify = LiquifyManager()
+
+    private var liqLastX = 0f
+    private var liqLastY = 0f
 
     var draftPoints = FloatArray(0)
     var draftCount = 0
@@ -338,6 +348,9 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         }
         renderer.onReferenceBitmap = { bitmap ->
             post { onReferenceBitmap?.invoke(bitmap) }
+        }
+        renderer.onTimeLapseFrame = { bitmap ->
+            post { onTimeLapseFrame?.invoke(bitmap) }
         }
         renderer.onColorPicked = { color ->
             post { onColorPicked?.invoke(color) }
@@ -514,6 +527,20 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     private fun onDown(event: MotionEvent) {
         fitAnimator?.cancel()
         removeCallbacks(quickShapeRunnable)
+        if (liquify.active) {
+            mode = MODE_LIQUIFY
+            camera.screenToCanvas(event.x, event.y, canvasPoint)
+            liqLastX = canvasPoint[0]
+            liqLastY = canvasPoint[1]
+            queueEvent {
+                renderer.liquifyDab(
+                    canvasPoint[0], canvasPoint[1], canvasPoint[0], canvasPoint[1],
+                    liquify.radiusPx(), liquify.strength, liquify.mode.id
+                )
+            }
+            requestRender()
+            return
+        }
         if (brush.tool == ToolMode.SELECTION) {
             onDownSelection(event)
             return
@@ -569,6 +596,25 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     }
 
     private fun onMove(event: MotionEvent) {
+        if (mode == MODE_LIQUIFY) {
+            camera.screenToCanvas(event.x, event.y, canvasPoint)
+            val radius = liquify.radiusPx()
+            val dx = canvasPoint[0] - liqLastX
+            val dy = canvasPoint[1] - liqLastY
+            if (hypot(dx, dy) > radius * 0.2f) {
+                val px = canvasPoint[0]
+                val py = canvasPoint[1]
+                val lx = liqLastX
+                val ly = liqLastY
+                queueEvent {
+                    renderer.liquifyDab(px, py, lx, ly, radius, liquify.strength, liquify.mode.id)
+                }
+                liqLastX = px
+                liqLastY = py
+                requestRender()
+            }
+            return
+        }
         if (mode == MODE_SELECT_DRAFT || mode == MODE_SELECT_TRANSFORM) {
             onMoveSelection(event)
             return
@@ -740,6 +786,41 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         queueEvent { renderer.requestReferenceSnapshot() }
     }
 
+    /** Liquify session control (all GL work runs on the GL thread). */
+    fun liquifyBegin() {
+        queueEvent { renderer.liquifyBegin() }
+        requestRender()
+    }
+
+    fun liquifyApply() {
+        queueEvent {
+            renderer.liquifyApply()
+            requestRender()
+        }
+        requestRender()
+    }
+
+    fun liquifyCancel() {
+        queueEvent {
+            renderer.liquifyCancel()
+            requestRender()
+        }
+        requestRender()
+    }
+
+    fun liquifyReset() {
+        queueEvent {
+            renderer.liquifyReset()
+            requestRender()
+        }
+        requestRender()
+    }
+
+    /** Asks the renderer for a 720x720 time-lapse keyframe. */
+    fun requestTimeLapseFrame() {
+        queueEvent { renderer.requestTimeLapseFrame() }
+    }
+
     /** Switches the active tool on the GL thread (Brush / Smudge / Eraser). */
     fun setTool(tool: ToolMode) {
         brush.tool = tool
@@ -777,6 +858,10 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     private fun onUp(event: MotionEvent) {
         removeCallbacks(longPressRunnable)
         removeCallbacks(quickShapeRunnable)
+        if (mode == MODE_LIQUIFY) {
+            mode = MODE_NONE
+            return
+        }
         if (mode == MODE_SELECT_DRAFT || mode == MODE_SELECT_TRANSFORM) {
             onUpSelection()
             mode = MODE_NONE

@@ -83,6 +83,22 @@ class MainActivity : ComponentActivity() {
 
     private val adjustment = AdjustmentManager()
 
+    // Step 10: time-lapse recorder + liquify warp
+    private val timeLapse by lazy { TimeLapseRecorder(this) }
+    private var tlDialog: AlertDialog? = null
+    private var tlPlaying = false
+    private var tlIndex = 0
+    private val tlHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private lateinit var liquifyBar: View
+    private lateinit var liqPushButton: TextView
+    private lateinit var liqTwirlButton: TextView
+    private lateinit var liqPinchButton: TextView
+    private lateinit var liqExpandButton: TextView
+    private lateinit var liqSizeLabel: TextView
+    private lateinit var liqStrengthLabel: TextView
+    private lateinit var liqSizeSeek: SeekBar
+    private lateinit var liqStrengthSeek: SeekBar
+
     // Eraser has its own size / opacity memory (Procreate behaviour): switching to the
     // eraser starts at 100% erase strength without touching the brush opacity.
     private var savedBrushSize = 0f
@@ -232,6 +248,18 @@ class MainActivity : ComponentActivity() {
         wireGuides()
         wireReferenceWindow()
 
+        liquifyBar = findViewById(R.id.liquifyBar)
+        liqPushButton = findViewById(R.id.liqPushButton)
+        liqTwirlButton = findViewById(R.id.liqTwirlButton)
+        liqPinchButton = findViewById(R.id.liqPinchButton)
+        liqExpandButton = findViewById(R.id.liqExpandButton)
+        liqSizeLabel = findViewById(R.id.liqSizeLabel)
+        liqStrengthLabel = findViewById(R.id.liqStrengthLabel)
+        liqSizeSeek = findViewById(R.id.liqSizeSeek)
+        liqStrengthSeek = findViewById(R.id.liqStrengthSeek)
+        wireLiquify()
+        canvasView.onTimeLapseFrame = { bitmap -> timeLapse.capture(bitmap) }
+
         adjustmentBar = findViewById(R.id.adjustmentBar)
         adjustmentTitle = findViewById(R.id.adjustmentTitle)
         adjustmentCompareState = findViewById(R.id.adjustmentCompareState)
@@ -380,6 +408,7 @@ class MainActivity : ComponentActivity() {
             opacitySlider.value = eraserOpacity
         }
         canvasView.setTool(tool)
+        if (tool != ToolMode.ERASER && tool != ToolMode.SMUDGE) captureTimeLapse()
         brushLibraryButton.isSelected = tool == ToolMode.BRUSH
         smudgeButton.isSelected = tool == ToolMode.SMUDGE
         eraserButton.isSelected = tool == ToolMode.ERASER
@@ -398,6 +427,16 @@ class MainActivity : ComponentActivity() {
 
     /** Closes whatever floating panel is open. Returns true when something was closed. */
     private fun handleBackPanel(): Boolean {
+        if (canvasView.liquify.active) {
+            cancelLiquify()
+            return true
+        }
+        val replay = tlDialog
+        if (replay != null && replay.isShowing) {
+            stopTimeLapsePlayback()
+            replay.dismiss()
+            return true
+        }
         if (guideEditorOpen) {
             closeGuideEditor()
             return true
@@ -479,6 +518,14 @@ class MainActivity : ComponentActivity() {
         content.findViewById<TextView>(R.id.actionEditGuide).setOnClickListener {
             popup.dismiss()
             openGuideEditor()
+        }
+        content.findViewById<TextView>(R.id.actionTimeLapseReplay).setOnClickListener {
+            popup.dismiss()
+            showTimeLapseReplay()
+        }
+        content.findViewById<TextView>(R.id.actionTimeLapseExport).setOnClickListener {
+            popup.dismiss()
+            exportTimeLapse()
         }
         content.findViewById<TextView>(R.id.actionReference).text =
             (if (referenceVisible) "\u2713  " else "    ") + getString(R.string.action_reference)
@@ -714,7 +761,10 @@ class MainActivity : ComponentActivity() {
 
     private fun wireHud() {
         canvasView.onStrokeStart = { fadeHud(0f, 150L) }
-        canvasView.onStrokeEnd = { fadeHud(1f, 200L) }
+        canvasView.onStrokeEnd = {
+            fadeHud(1f, 200L)
+            captureTimeLapse()
+        }
 
         canvasView.onColorPicked = { color ->
             lastPickedColor = color
@@ -791,6 +841,185 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }.start()
+    }
+
+    // =====================================================================
+    // Step 10: time-lapse + liquify
+    // =====================================================================
+
+    /** Asks the renderer for a 720x720 keyframe; the frame is appended when it arrives. */
+    private fun captureTimeLapse() {
+        canvasView.requestTimeLapseFrame()
+    }
+
+    private fun showTimeLapseReplay() {
+        val count = timeLapse.frameCount()
+        if (count <= 0) {
+            Toast.makeText(this, R.string.timelapse_empty, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val content = layoutInflater.inflate(R.layout.dialog_timelapse, null)
+        val image = content.findViewById<ImageView>(R.id.tlFrame)
+        val counter = content.findViewById<TextView>(R.id.tlCounter)
+        val seek = content.findViewById<SeekBar>(R.id.tlSeek)
+        val play = content.findViewById<TextView>(R.id.tlPlayButton)
+
+        tlIndex = 0
+        tlPlaying = false
+        seek.max = (count - 1).coerceAtLeast(0)
+
+        fun showFrame(index: Int) {
+            tlIndex = index.coerceIn(0, count - 1)
+            val bmp = timeLapse.loadFrame(tlIndex)
+            if (bmp != null) image.setImageBitmap(bmp)
+            counter.text = "Frame " + (tlIndex + 1) + " / " + count
+            seek.progress = tlIndex
+        }
+
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    stopTimeLapsePlayback()
+                    showFrame(progress)
+                }
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+
+        play.setOnClickListener {
+            if (tlPlaying) {
+                stopTimeLapsePlayback()
+                play.text = getString(R.string.timelapse_play)
+            } else {
+                tlPlaying = true
+                play.text = getString(R.string.timelapse_pause)
+                tlHandler.post(object : Runnable {
+                    override fun run() {
+                        if (!tlPlaying) return
+                        val next = if (tlIndex + 1 >= count) 0 else tlIndex + 1
+                        showFrame(next)
+                        tlHandler.postDelayed(this, 100L)
+                    }
+                })
+            }
+        }
+
+        showFrame(0)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.action_timelapse_replay)
+            .setView(content)
+            .setPositiveButton(R.string.dialog_close, null)
+            .setOnDismissListener { stopTimeLapsePlayback() }
+            .show()
+        tlDialog = dialog
+    }
+
+    private fun stopTimeLapsePlayback() {
+        tlPlaying = false
+        tlHandler.removeCallbacksAndMessages(null)
+    }
+
+    private fun exportTimeLapse() {
+        if (timeLapse.frameCount() <= 0) {
+            Toast.makeText(this, R.string.timelapse_empty, Toast.LENGTH_SHORT).show()
+            return
+        }
+        Toast.makeText(this, R.string.timelapse_exporting, Toast.LENGTH_SHORT).show()
+        timeLapse.exportMp4 { uri ->
+            if (uri == null) {
+                Toast.makeText(this, R.string.timelapse_export_failed, Toast.LENGTH_SHORT).show()
+            } else {
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.action_timelapse_export)
+                    .setMessage(R.string.timelapse_exported)
+                    .setPositiveButton(R.string.export_share) { _, _ -> timeLapse.shareVideo(uri) }
+                    .setNegativeButton(R.string.dialog_close, null)
+                    .show()
+            }
+        }
+    }
+
+    private fun wireLiquify() {
+        liqSizeSeek.max = 100
+        liqSizeSeek.progress = 35
+        liqStrengthSeek.max = 100
+        liqStrengthSeek.progress = 50
+        liqSizeSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                canvasView.liquify.size = progress / 100f
+                updateLiquifyLabels()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        liqStrengthSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                canvasView.liquify.strength = progress / 100f
+                updateLiquifyLabels()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        liqPushButton.setOnClickListener { setLiquifyMode(LiquifyMode.PUSH) }
+        liqTwirlButton.setOnClickListener { setLiquifyMode(LiquifyMode.TWIRL) }
+        liqPinchButton.setOnClickListener { setLiquifyMode(LiquifyMode.PINCH) }
+        liqExpandButton.setOnClickListener { setLiquifyMode(LiquifyMode.EXPAND) }
+        findViewById<TextView>(R.id.liqResetButton).setOnClickListener { canvasView.liquifyReset() }
+        findViewById<TextView>(R.id.liqCancelButton).setOnClickListener { cancelLiquify() }
+        findViewById<TextView>(R.id.liqApplyButton).setOnClickListener { applyLiquify() }
+        updateLiquifyLabels()
+    }
+
+    private fun setLiquifyMode(mode: LiquifyMode) {
+        canvasView.liquify.mode = mode
+        updateLiquifyLabels()
+    }
+
+    private fun updateLiquifyLabels() {
+        val m = canvasView.liquify.mode
+        liqPushButton.isSelected = m == LiquifyMode.PUSH
+        liqTwirlButton.isSelected = m == LiquifyMode.TWIRL
+        liqPinchButton.isSelected = m == LiquifyMode.PINCH
+        liqExpandButton.isSelected = m == LiquifyMode.EXPAND
+        liqSizeLabel.text = "Size  " + (canvasView.liquify.size * 100f).roundToInt() + "%"
+        liqStrengthLabel.text = "Strength  " + (canvasView.liquify.strength * 100f).roundToInt() + "%"
+    }
+
+    private fun startLiquify() {
+        if (adjustment.active) cancelAdjustment()
+        canvasView.liquify.reset()
+        canvasView.liquify.active = true
+        canvasView.liquifyBegin()
+        fadeHud(0f, 150L)
+        selectionBar.visibility = View.GONE
+        transformBar.visibility = View.GONE
+        adjustmentBar.visibility = View.GONE
+        liquifyBar.visibility = View.VISIBLE
+        updateLiquifyLabels()
+    }
+
+    private fun applyLiquify() {
+        canvasView.liquifyApply()
+        canvasView.liquify.active = false
+        finishLiquify()
+    }
+
+    private fun cancelLiquify() {
+        canvasView.liquifyCancel()
+        canvasView.liquify.active = false
+        finishLiquify()
+    }
+
+    private fun finishLiquify() {
+        liquifyBar.visibility = View.GONE
+        fadeHud(1f, 200L)
+        updateSelectionBars()
+        captureTimeLapse()
     }
 
     // =====================================================================
@@ -959,6 +1188,10 @@ class MainActivity : ComponentActivity() {
         content.findViewById<TextView>(R.id.adjustSharpen).setOnClickListener {
             popup.dismiss()
             startAdjustment(AdjustmentKind.SHARPEN)
+        }
+        content.findViewById<TextView>(R.id.adjustLiquify).setOnClickListener {
+            popup.dismiss()
+            startLiquify()
         }
         popup.setOnDismissListener { adjustmentsPopup = null }
         popup.showAsDropDown(adjustmentsButton, 0, (6f * density).toInt())
@@ -1131,6 +1364,7 @@ class MainActivity : ComponentActivity() {
     private fun applyAdjustment() {
         canvasView.applyAdjustment()
         finishAdjustment()
+        captureTimeLapse()
     }
 
     private fun cancelAdjustment() {

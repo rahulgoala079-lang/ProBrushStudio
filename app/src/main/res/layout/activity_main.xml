@@ -484,6 +484,111 @@
         </LinearLayout>
     </LinearLayout>
 
+    <!-- Bottom liquify warp capsule -->
+    <LinearLayout
+        android:id="@+id/liquifyBar"
+        android:layout_width="310dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="18dp"
+        android:background="@drawable/bg_popover"
+        android:orientation="vertical"
+        android:paddingLeft="12dp"
+        android:paddingTop="10dp"
+        android:paddingRight="12dp"
+        android:paddingBottom="8dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/liqPushButton"
+                style="@style/TopButton"
+                android:text="@string/liquify_push" />
+
+            <TextView
+                android:id="@+id/liqTwirlButton"
+                style="@style/TopButton"
+                android:text="@string/liquify_twirl" />
+
+            <TextView
+                android:id="@+id/liqPinchButton"
+                style="@style/TopButton"
+                android:text="@string/liquify_pinch" />
+
+            <TextView
+                android:id="@+id/liqExpandButton"
+                style="@style/TopButton"
+                android:text="@string/liquify_expand" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/liqSizeLabel"
+                android:layout_width="118dp"
+                android:layout_height="wrap_content"
+                android:textColor="@color/text_dim"
+                android:textSize="10sp" />
+
+            <SeekBar
+                android:id="@+id/liqSizeSeek"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/liqStrengthLabel"
+                android:layout_width="118dp"
+                android:layout_height="wrap_content"
+                android:textColor="@color/text_dim"
+                android:textSize="10sp" />
+
+            <SeekBar
+                android:id="@+id/liqStrengthSeek"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/liqResetButton"
+                style="@style/TopButton"
+                android:text="@string/adjustment_reset" />
+
+            <TextView
+                android:id="@+id/liqCancelButton"
+                style="@style/TopButton"
+                android:text="@string/transform_cancel" />
+
+            <TextView
+                android:id="@+id/liqApplyButton"
+                style="@style/TopButton"
+                android:text="@string/transform_apply" />
+        </LinearLayout>
+    </LinearLayout>
+
     <!-- Dimmed scrim behind the layers drawer: tap to close, blocks the canvas -->
     <View
         android:id="@+id/drawerScrim"

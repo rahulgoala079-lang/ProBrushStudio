@@ -58,6 +58,36 @@
         android:paddingLeft="18dp"
         android:paddingTop="2dp"
         android:paddingBottom="2dp"
+        android:text="@string/label_timelapse"
+        android:textColor="@color/text_dim"
+        android:textSize="10sp" />
+
+    <TextView
+        android:id="@+id/actionTimeLapseReplay"
+        style="@style/PopoverRow"
+        android:text="@string/action_timelapse_replay" />
+
+    <TextView
+        android:id="@+id/actionTimeLapseExport"
+        style="@style/PopoverRow"
+        android:text="@string/action_timelapse_export" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="4dp"
+        android:layout_marginLeft="14dp"
+        android:layout_marginRight="14dp"
+        android:background="#22FFFFFF" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:letterSpacing="0.14"
+        android:paddingLeft="18dp"
+        android:paddingTop="2dp"
+        android:paddingBottom="2dp"
         android:text="@string/label_symmetry"
         android:textColor="@color/text_dim"
         android:textSize="10sp" />

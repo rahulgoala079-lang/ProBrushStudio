@@ -47,6 +47,7 @@ class CanvasRenderer(
         /** Checkerboard cells across the canvas. */
         private const val CHECKER_CELLS = 32f
         private const val REF_SIZE = 256
+        private const val TL_SIZE = 720
 
         /** Soft drop-shadow margin around the canvas, in canvas pixels. */
         private const val SHADOW_MARGIN = 60f
@@ -341,6 +342,48 @@ void main() {
 }
 """
 
+        // ---- liquify: displacement warp around the brush centre -----------------
+        private const val LIQUIFY_FRAGMENT_SHADER = """#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uSrc;
+uniform vec2 uCenter;
+uniform vec2 uDelta;
+uniform float uRadius;
+uniform float uStrength;
+uniform int uMode;
+out vec4 fragColor;
+
+void main() {
+    vec2 d = vUv - uCenter;
+    float dist = length(d);
+    if (dist > uRadius) {
+        fragColor = texture(uSrc, vUv);
+        return;
+    }
+    float t = 1.0 - dist / uRadius;
+    float fall = t * t * (3.0 - 2.0 * t);
+    vec2 uv = vUv;
+    if (uMode == 0) {
+        // Push: drag pixels along the stroke direction.
+        uv = vUv - uDelta * fall;
+    } else if (uMode == 1) {
+        // Twirl: rotate around the brush centre.
+        float ang = fall * uStrength * 0.6;
+        float c = cos(ang);
+        float s = sin(ang);
+        uv = uCenter + vec2(d.x * c - d.y * s, d.x * s + d.y * c);
+    } else if (uMode == 2) {
+        // Pinch: pull pixels inward.
+        uv = vUv + d * fall * uStrength * 0.35;
+    } else {
+        // Expand: bloat pixels outward.
+        uv = vUv - d * fall * uStrength * 0.35;
+    }
+    fragColor = texture(uSrc, clamp(uv, 0.0, 1.0));
+}
+"""
+
         // ---- selection: flat white fill (stencil mask) -------------------------
         private const val FLAT_FRAGMENT_SHADER = """#version 300 es
 precision mediump float;
@@ -601,6 +644,28 @@ void main() {
     private var uAdjBalance = -1
     private var adjActive = false
 
+    // ---- liquify + time-lapse ---------------------------------------------------
+    private var liquifyProgram = 0
+    private var uLiqMatrix = -1
+    private var uLiqSize = -1
+    private var uLiqSrc = -1
+    private var uLiqCenter = -1
+    private var uLiqDelta = -1
+    private var uLiqRadius = -1
+    private var uLiqStrength = -1
+    private var uLiqMode = -1
+    private val liqFbo = IntArray(2)
+    private val liqTex = IntArray(2)
+    private var liqCur = 0
+    private var liqActive = false
+
+    private var tlFbo = 0
+    private var tlTex = 0
+    private var tlScratch: ByteBuffer? = null
+
+    /** Called on the GL thread with a 720x720 keyframe for the time-lapse. */
+    var onTimeLapseFrame: ((Bitmap) -> Unit)? = null
+
     // ---- reference window snapshot / photo import -------------------------------
     private var refFbo = 0
     private var refTex = 0
@@ -748,6 +813,8 @@ void main() {
         createAdjustmentTarget()
         createBlurTargets()
         createReferenceTarget()
+        createLiquifyTargets()
+        createTimeLapseTarget()
 
         layers.initialize()
         undoManager = UndoManager(layers, CANVAS_SIZE, CANVAS_SIZE)
@@ -1129,7 +1196,7 @@ void main() {
         }
         layers.release()
 
-        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, blendProgram, shadowProgram, smudgeProgram, pickupProgram, lineProgram, flatProgram, selLiftProgram, selEraseProgram, adjProgram, blurProgram, bloomExtractProgram, bloomCompositeProgram, sharpenProgram)) {
+        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, blendProgram, shadowProgram, smudgeProgram, pickupProgram, lineProgram, flatProgram, selLiftProgram, selEraseProgram, adjProgram, blurProgram, bloomExtractProgram, bloomCompositeProgram, sharpenProgram, liquifyProgram)) {
             if (p != 0) GLES30.glDeleteProgram(p)
         }
         brushProgram = 0
@@ -1148,6 +1215,7 @@ void main() {
         bloomExtractProgram = 0
         bloomCompositeProgram = 0
         sharpenProgram = 0
+        liquifyProgram = 0
         guideVertexCount = 0
 
         val buffers = intArrayOf(quadVbo, brushQuadVbo, instanceVbo, lineVbo, polyVbo)
@@ -1160,7 +1228,7 @@ void main() {
         lineVbo = 0
         polyVbo = 0
 
-        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex[0], carryTex[1], selMaskTex, selTex, adjSourceTex, blurTexA, blurTexB, refTex)
+        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex[0], carryTex[1], selMaskTex, selTex, adjSourceTex, blurTexA, blurTexB, refTex, liqTex[0], liqTex[1], tlTex)
         for (t in textures) {
             if (t != 0) GLES30.glDeleteTextures(1, intArrayOf(t), 0)
         }
@@ -1176,7 +1244,7 @@ void main() {
         carryIndex = 0
         compositeTex = 0
 
-        val fbos = intArrayOf(compFboA, compFboB, thumbFbo, carryFbo[0], carryFbo[1], selMaskFbo, selFbo, adjSourceFbo, blurFboA, blurFboB, refFbo)
+        val fbos = intArrayOf(compFboA, compFboB, thumbFbo, carryFbo[0], carryFbo[1], selMaskFbo, selFbo, adjSourceFbo, blurFboA, blurFboB, refFbo, liqFbo[0], liqFbo[1], tlFbo)
         for (f in fbos) {
             if (f != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(f), 0)
         }
@@ -1197,6 +1265,13 @@ void main() {
         blurTexB = 0
         refFbo = 0
         refTex = 0
+        liqFbo[0] = 0
+        liqFbo[1] = 0
+        liqTex[0] = 0
+        liqTex[1] = 0
+        tlFbo = 0
+        tlTex = 0
+        liqActive = false
         adjActive = false
         if (selStencilRb != 0) {
             GLES30.glDeleteRenderbuffers(1, intArrayOf(selStencilRb), 0)
@@ -1241,6 +1316,7 @@ void main() {
         bloomExtractProgram = linkProgram(QUAD_VERTEX_SHADER, BLOOM_EXTRACT_FRAGMENT_SHADER)
         bloomCompositeProgram = linkProgram(QUAD_VERTEX_SHADER, BLOOM_COMPOSITE_FRAGMENT_SHADER)
         sharpenProgram = linkProgram(QUAD_VERTEX_SHADER, SHARPEN_FRAGMENT_SHADER)
+        liquifyProgram = linkProgram(QUAD_VERTEX_SHADER, LIQUIFY_FRAGMENT_SHADER)
 
         if (brushProgram != 0) {
             uBrushViewProj = GLES30.glGetUniformLocation(brushProgram, "uViewProj")
@@ -1300,6 +1376,16 @@ void main() {
             uAdjSat = GLES30.glGetUniformLocation(adjProgram, "uSat")
             uAdjBright = GLES30.glGetUniformLocation(adjProgram, "uBright")
             uAdjBalance = GLES30.glGetUniformLocation(adjProgram, "uBalance")
+        }
+        if (liquifyProgram != 0) {
+            uLiqMatrix = GLES30.glGetUniformLocation(liquifyProgram, "uMatrix")
+            uLiqSize = GLES30.glGetUniformLocation(liquifyProgram, "uSize")
+            uLiqSrc = GLES30.glGetUniformLocation(liquifyProgram, "uSrc")
+            uLiqCenter = GLES30.glGetUniformLocation(liquifyProgram, "uCenter")
+            uLiqDelta = GLES30.glGetUniformLocation(liquifyProgram, "uDelta")
+            uLiqRadius = GLES30.glGetUniformLocation(liquifyProgram, "uRadius")
+            uLiqStrength = GLES30.glGetUniformLocation(liquifyProgram, "uStrength")
+            uLiqMode = GLES30.glGetUniformLocation(liquifyProgram, "uMode")
         }
         if (blurProgram != 0) {
             uBlurMatrix = GLES30.glGetUniformLocation(blurProgram, "uMatrix")
@@ -2639,6 +2725,154 @@ void main() {
         val bitmap = Bitmap.createBitmap(REF_SIZE, REF_SIZE, Bitmap.Config.ARGB_8888)
         bitmap.setPixels(pixels, 0, REF_SIZE, 0, 0, REF_SIZE, REF_SIZE)
         onReferenceBitmap?.invoke(bitmap)
+    }
+
+    // =====================================================================
+    // Liquify warp
+    // =====================================================================
+
+    /** Two 2048x2048 ping-pong targets for the liquify warp. */
+    private fun createLiquifyTargets() {
+        val a = createTarget()
+        liqFbo[0] = a[0]
+        liqTex[0] = a[1]
+        val b = createTarget()
+        liqFbo[1] = b[0]
+        liqTex[1] = b[1]
+        liqCur = 0
+    }
+
+    /** Starts a liquify session: clone the layer into the origin + warp buffers, push undo. */
+    fun liquifyBegin() {
+        val layer = layers.activeLayer ?: return
+        if (layer.isBackground || liqFbo[0] == 0 || adjSourceFbo == 0) return
+        drawPendingDabs()
+        undoManager?.pushPixels(layer.id)
+        notifyHistory()
+        blitTexture(layer.texture, adjSourceFbo)   // untouched origin (used by Reset)
+        blitTexture(layer.texture, liqFbo[0])
+        liqCur = 0
+        liqActive = true
+        compositeDirty = true
+    }
+
+    /**
+     * One liquify dab: warps the current buffer around ([cx], [cy]) in canvas pixels
+     * into the other ping-pong target, then shows it on the active layer.
+     */
+    fun liquifyDab(cx: Float, cy: Float, prevX: Float, prevY: Float, radiusPx: Float, strength: Float, modeId: Int) {
+        val layer = layers.activeLayer ?: return
+        if (!liqActive || liquifyProgram == 0 || liqFbo[0] == 0) return
+        val src = liqCur
+        val dst = 1 - liqCur
+        val size = CANVAS_SIZE.toFloat()
+
+        beginFullscreen(liquifyProgram, uLiqMatrix, uLiqSize, liqFbo[dst])
+        bindTex(0, liqTex[src])
+        GLES30.glUniform1i(uLiqSrc, 0)
+        GLES30.glUniform2f(uLiqCenter, cx / size, cy / size)
+        GLES30.glUniform2f(uLiqDelta, (cx - prevX) / size, (cy - prevY) / size)
+        GLES30.glUniform1f(uLiqRadius, (radiusPx / size).coerceAtLeast(0.001f))
+        GLES30.glUniform1f(uLiqStrength, strength.coerceIn(0f, 1f))
+        GLES30.glUniform1i(uLiqMode, modeId)
+        drawUnitQuad()
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+
+        liqCur = dst
+        blitTexture(liqTex[liqCur], layer.fbo)
+        compositeDirty = true
+    }
+
+    /** Liquify Reset: back to the untouched origin. */
+    fun liquifyReset() {
+        val layer = layers.activeLayer ?: return
+        if (!liqActive) return
+        blitTexture(adjSourceTex, liqFbo[liqCur])
+        blitTexture(adjSourceTex, layer.fbo)
+        compositeDirty = true
+    }
+
+    /** Liquify Apply: the layer already shows the warped result. */
+    fun liquifyApply() {
+        liqActive = false
+        compositeDirty = true
+        notifyHistory()
+    }
+
+    /** Liquify Cancel: restore the layer from the undo snapshot and drop the entry. */
+    fun liquifyCancel() {
+        liqActive = false
+        undoManager?.restoreTopPixels()
+        undoManager?.dropTopPixels()
+        compositeDirty = true
+        notifyHistory()
+    }
+
+    val isLiquifying: Boolean get() = liqActive
+
+    // =====================================================================
+    // Time-lapse keyframes
+    // =====================================================================
+
+    /** 720x720 target the composited artwork is downscaled into for a keyframe. */
+    private fun createTimeLapseTarget() {
+        val ids = IntArray(1)
+        GLES30.glGenTextures(1, ids, 0)
+        tlTex = ids[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tlTex)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, TL_SIZE, TL_SIZE, 0,
+            GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null
+        )
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+
+        GLES30.glGenFramebuffers(1, ids, 0)
+        tlFbo = ids[0]
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, tlFbo)
+        GLES30.glFramebufferTexture2D(
+            GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+            GLES30.GL_TEXTURE_2D, tlTex, 0
+        )
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        tlScratch = ByteBuffer.allocateDirect(TL_SIZE * TL_SIZE * 4).order(ByteOrder.nativeOrder())
+    }
+
+    /** Renders the composited artwork at 720x720 and reports it through [onTimeLapseFrame]. */
+    fun requestTimeLapseFrame() {
+        if (tlFbo == 0 || compositeTex == 0 || quadProgram == 0) return
+        val scratch = tlScratch ?: return
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, tlFbo)
+        GLES30.glViewport(0, 0, TL_SIZE, TL_SIZE)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        GLES30.glUseProgram(quadProgram)
+        GLES30.glUniformMatrix4fv(uQuadMatrix, 1, false, unitToNdc, 0)
+        GLES30.glUniform2f(uQuadSize, 1f, 1f)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, compositeTex)
+        GLES30.glUniform1i(uQuadSampler, 0)
+        drawUnitQuad()
+
+        scratch.clear()
+        GLES30.glReadPixels(0, 0, TL_SIZE, TL_SIZE, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, scratch)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+
+        val pixels = IntArray(TL_SIZE * TL_SIZE)
+        for (i in pixels.indices) {
+            val o = i * 4
+            val r = scratch.get(o).toInt() and 0xFF
+            val g = scratch.get(o + 1).toInt() and 0xFF
+            val b = scratch.get(o + 2).toInt() and 0xFF
+            val a = scratch.get(o + 3).toInt() and 0xFF
+            pixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+        }
+        val bitmap = Bitmap.createBitmap(TL_SIZE, TL_SIZE, Bitmap.Config.ARGB_8888)
+        bitmap.setPixels(pixels, 0, TL_SIZE, 0, 0, TL_SIZE, TL_SIZE)
+        onTimeLapseFrame?.invoke(bitmap)
     }
 
     // =====================================================================
