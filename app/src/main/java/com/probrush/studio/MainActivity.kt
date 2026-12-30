@@ -157,6 +157,7 @@ class MainActivity : ComponentActivity() {
     private var mangaCx = 0f
     private var mangaCy = 0f
     private var mangaLayerReady = false
+    private var mangaPanelTool: MangaPanelTool? = null
     private var leftHanded = false
     private var flipCanvas = false
     private var fullScreen = false
@@ -2369,9 +2370,11 @@ class MainActivity : ComponentActivity() {
             renderMangaPreview()
         }
         overlay.onKnife = { x1, y1, x2, y2 ->
-            val bmp = MangaStudio.panelSplit(canvasWidth, canvasHeight, x1, y1, x2, y2)
-            mangaPushBitmap(bmp)
-            overlay.end()
+            val tool = panelTool()
+            tool.cut(x1, y1, x2, y2)
+            mangaPushBitmap(tool.render())
+            // Stay in Panel Cutter mode for unlimited consecutive cuts.
+            overlay.begin(MangaToolOverlay.MODE_KNIFE, x1, y1, 0f)
         }
 
         fun bind(id: Int, tool: Int) {
@@ -2387,7 +2390,9 @@ class MainActivity : ComponentActivity() {
 
         findViewById<TextView>(R.id.mangaBorderButton).setOnClickListener { v ->
             tick(v)
-            mangaPushBitmap(MangaStudio.pageBorder(canvasWidth, canvasHeight))
+            val tool = panelTool()
+            tool.resetPageBorder()
+            mangaPushBitmap(tool.render())
         }
         findViewById<TextView>(R.id.mangaApplyButton).setOnClickListener { v ->
             tick(v)
@@ -2434,6 +2439,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Shared panel polygon model for the Panel Cutter tool. */
+    private fun panelTool(): MangaPanelTool {
+        val existing = mangaPanelTool
+        if (existing != null && existing.panels.isNotEmpty()) return existing
+        val tool = MangaPanelTool(canvasWidth, canvasHeight)
+        mangaPanelTool = tool
+        return tool
+    }
+
     private fun openMangaStudio() {
         mangaCx = canvasWidth * 0.5f
         mangaCy = canvasHeight * 0.5f
@@ -2445,6 +2459,7 @@ class MainActivity : ComponentActivity() {
     private fun closeMangaStudio() {
         mangaTool = 0
         mangaLayerReady = false
+        mangaPanelTool = null
         findViewById<View>(R.id.mangaBar).visibility = View.GONE
         findViewById<View>(R.id.mangaControls).visibility = View.GONE
         findViewById<MangaToolOverlay>(R.id.mangaOverlay).end()

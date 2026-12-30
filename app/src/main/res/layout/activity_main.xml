@@ -1131,6 +1131,8 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:clipToPadding="false"
+            android:paddingEnd="6dp"
             android:scrollbars="none">
 
             <LinearLayout
@@ -1141,27 +1143,27 @@
                 <TextView
                     android:id="@+id/mangaPanelButton"
                     style="@style/BottomPill"
-                    android:text="@string/manga_panel_cutter" />
+                    android:text="@string/manga_tab_panels" />
 
                 <TextView
                     android:id="@+id/mangaSpeedButton"
                     style="@style/BottomPill"
-                    android:text="@string/manga_speed_lines" />
+                    android:text="@string/manga_tab_speed" />
 
                 <TextView
                     android:id="@+id/mangaBubbleButton"
                     style="@style/BottomPill"
-                    android:text="@string/manga_speech_bubbles" />
+                    android:text="@string/manga_tab_bubbles" />
 
                 <TextView
                     android:id="@+id/mangaToneButton"
                     style="@style/BottomPill"
-                    android:text="@string/manga_screentones" />
+                    android:text="@string/manga_tab_tones" />
 
                 <TextView
                     android:id="@+id/mangaBorderButton"
                     style="@style/BottomPill"
-                    android:text="@string/manga_page_border" />
+                    android:text="@string/manga_tab_border" />
             </LinearLayout>
         </HorizontalScrollView>
 

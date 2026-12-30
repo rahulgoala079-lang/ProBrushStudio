@@ -137,6 +137,11 @@
     <string name="manga_speech_bubbles">Speech Bubbles</string>
     <string name="manga_screentones">Screentones</string>
     <string name="manga_page_border">Page Border</string>
+    <string name="manga_tab_panels">Panels</string>
+    <string name="manga_tab_speed">Speed Lines</string>
+    <string name="manga_tab_bubbles">Bubbles</string>
+    <string name="manga_tab_tones">Tones</string>
+    <string name="manga_tab_border">Border</string>
     <string name="manga_knife_hint">Drag across the page to split panels</string>
     <string name="manga_style_radial">Radial Focus Burst</string>
     <string name="manga_style_parallel">Parallel Speed Lines</string>
