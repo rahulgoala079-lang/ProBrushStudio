@@ -4746,6 +4746,41 @@ class MainActivity : ComponentActivity() {
             if (info.isBackground) canvasView.setBackgroundVisible(visible)
             else canvasView.setLayerVisible(info.id, visible)
         }
+        layerAdapter.onBlendSelected = { layerId, mode ->
+            canvasView.setLayerBlendMode(layerId, mode)
+        }
+        layerAdapter.onAccordionOpacity = { layerId, opacity ->
+            canvasView.setLayerOpacity(layerId, opacity)
+        }
+        layerAdapter.onSwipeAction = { layerId, action ->
+            when (action) {
+                "lock" -> canvasView.setLayerAlphaLock(layerId, true)
+                "duplicate" -> canvasView.duplicateLayer(layerId)
+                "delete" -> canvasView.deleteLayer(layerId)
+            }
+        }
+
+        // Pinned Background color row: checkbox toggles the background visibility.
+        val bgVisible = findViewById<CheckBox>(R.id.bgColorVisible)
+        bgVisible?.setOnCheckedChangeListener { _, checked ->
+            canvasView.setBackgroundVisible(checked)
+        }
+
+        // Pinned Background color row: tap to pick the canvas background colour.
+        findViewById<View>(R.id.bgColorRow)?.let { row ->
+            row.setOnClickListener {
+                tick(row)
+                showColorPopover(canvasView.backgroundLayerColor()) { color ->
+                    canvasView.setCanvasBackgroundColor(color)
+                    val swatch = findViewById<View>(R.id.bgColorSwatch)
+                    swatch?.background = GradientDrawable().apply {
+                        cornerRadius = 6f * resources.displayMetrics.density
+                        setColor(color)
+                        setStroke((1f * resources.displayMetrics.density).toInt(), 0x66FFFFFF)
+                    }
+                }
+            }
+        }
 
         addLayerButton.setOnClickListener { canvasView.addLayer() }
         closeDrawerButton.setOnClickListener { closeDrawer() }

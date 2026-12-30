@@ -662,12 +662,55 @@ vec3 colorDodge(vec3 dc, vec3 sc) {
     return d;
 }
 
+vec3 colorBurn(vec3 dc, vec3 sc) {
+    vec3 d = 1.0 - min(vec3(1.0), (1.0 - dc) / max(sc, vec3(0.00001)));
+    d = mix(d, vec3(0.0), step(sc, vec3(0.0001)));
+    d = mix(vec3(1.0), d, step(0.0001, dc));
+    return d;
+}
+
+float luma(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
+
+vec3 clipColor(vec3 c) {
+    float l = luma(c);
+    float n = min(min(c.r, c.g), c.b);
+    float x = max(max(c.r, c.g), c.b);
+    if (n < 0.0) c = l + (c - l) * l / max(l - n, 0.00001);
+    if (x > 1.0) c = l + (c - l) * (1.0 - l) / max(x - l, 0.00001);
+    return c;
+}
+
+vec3 setLum(vec3 c, float l) { return clipColor(c + (l - luma(c))); }
+float sat(vec3 c) { return max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b); }
+vec3 setSat(vec3 c, float s) {
+    float mx = max(max(c.r, c.g), c.b);
+    float mn = min(min(c.r, c.g), c.b);
+    return (c - mn) * s / max(mx - mn, 0.00001);
+}
+
 vec3 blendColor(vec3 dc, vec3 sc, int mode) {
     if (mode == 1) return dc * sc;
     if (mode == 2) return dc + sc - dc * sc;
     if (mode == 3) return mix(2.0 * dc * sc, 1.0 - 2.0 * (1.0 - dc) * (1.0 - sc), step(0.5, dc));
     if (mode == 4) return min(vec3(1.0), dc + sc);
     if (mode == 5) return colorDodge(dc, sc);
+    if (mode == 6) return min(dc, sc);
+    if (mode == 7) return colorBurn(dc, sc);
+    if (mode == 8) return max(vec3(0.0), dc + sc - 1.0);
+    if (mode == 9) return max(dc, sc);
+    if (mode == 10) return mix(dc, sc, step(luma(dc), luma(sc)));
+    if (mode == 11) {
+        vec3 low = 2.0 * dc * sc + dc * dc * (1.0 - 2.0 * sc);
+        vec3 high = sqrt(max(dc, vec3(0.0))) * (2.0 * sc - 1.0) + 2.0 * dc * (1.0 - sc);
+        return mix(low, high, step(0.5, sc));
+    }
+    if (mode == 12) return mix(2.0 * dc * sc, 1.0 - 2.0 * (1.0 - dc) * (1.0 - sc), step(0.5, sc));
+    if (mode == 13) return abs(dc - sc);
+    if (mode == 14) return dc + sc - 2.0 * dc * sc;
+    if (mode == 15) return setLum(setSat(sc, sat(dc)), luma(dc));
+    if (mode == 16) return setLum(setSat(dc, sat(sc)), luma(dc));
+    if (mode == 17) return setLum(sc, luma(dc));
+    if (mode == 18) return setLum(dc, luma(sc));
     return sc;
 }
 

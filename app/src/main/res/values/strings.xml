@@ -322,6 +322,11 @@
     <string name="layer_thumbnail">Layer thumbnail</string>
     <string name="layer_visibility">Layer visibility</string>
     <string name="layer_options_done">Done</string>
+    <string name="layer_swipe_lock">Lock</string>
+    <string name="layer_swipe_duplicate">Dup</string>
+    <string name="layer_swipe_delete">Del</string>
+    <string name="layer_clip_glyph">↳</string>
+    <string name="layer_background_color">Background color</string>
     <string name="layer_merge_down">Merge Down</string>
     <string name="layer_options_title">Layer options</string>
     <string name="label_layer_opacity">OPACITY</string>

@@ -17,55 +17,132 @@
         android:textSize="11sp"
         android:visibility="gone" />
 
-    <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:background="@drawable/bg_layer_row"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:paddingLeft="6dp"
-    android:paddingTop="5dp"
-    android:paddingRight="6dp"
-    android:paddingBottom="5dp">
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
 
-    <ImageView
-        android:id="@+id/layerThumb"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
-        android:background="@drawable/bg_thumb"
-        android:contentDescription="@string/layer_thumbnail"
-        android:scaleType="centerCrop" />
+        <LinearLayout
+            android:id="@+id/layerSwipeActions"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_gravity="end"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/layerSwipeLock"
+                style="@style/SwipeAction"
+                android:text="@string/layer_swipe_lock" />
+
+            <TextView
+                android:id="@+id/layerSwipeDuplicate"
+                style="@style/SwipeAction"
+                android:text="@string/layer_swipe_duplicate" />
+
+            <TextView
+                android:id="@+id/layerSwipeDelete"
+                style="@style/SwipeAction"
+                android:text="@string/layer_swipe_delete"
+                android:textColor="#FFFF453A" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/layerRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_layer_row_active"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="4dp"
+            android:paddingTop="5dp"
+            android:paddingRight="4dp"
+            android:paddingBottom="5dp">
+
+            <TextView
+                android:id="@+id/layerClip"
+                android:layout_width="14dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="@string/layer_clip_glyph"
+                android:textColor="@color/text_dim"
+                android:textSize="12sp"
+                android:visibility="gone" />
+
+            <ImageView
+                android:id="@+id/layerThumb"
+                android:layout_width="44dp"
+                android:layout_height="34dp"
+                android:background="@drawable/bg_thumb"
+                android:contentDescription="@string/layer_thumbnail"
+                android:scaleType="centerCrop" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/layerName"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/layerInfo"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:maxLines="1"
+                    android:textColor="@color/text_dim"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/layerBlendLetter"
+                android:layout_width="26dp"
+                android:layout_height="28dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <CheckBox
+                android:id="@+id/layerVisible"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:contentDescription="@string/layer_visibility" />
+        </LinearLayout>
+    </FrameLayout>
 
     <LinearLayout
-        android:layout_width="0dp"
+        android:id="@+id/layerAccordion"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="8dp"
-        android:layout_weight="1"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:paddingLeft="10dp"
+        android:paddingTop="2dp"
+        android:paddingRight="10dp"
+        android:paddingBottom="6dp"
+        android:visibility="gone">
 
-        <TextView
-            android:id="@+id/layerName"
+        <SeekBar
+            android:id="@+id/layerAccordionOpacity"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="@color/text_primary"
-            android:textSize="13sp" />
+            android:max="100" />
 
-        <TextView
-            android:id="@+id/layerInfo"
+        <LinearLayout
+            android:id="@+id/layerBlendList"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:maxLines="1"
-            android:textColor="@color/text_dim"
-            android:textSize="10sp" />
+            android:orientation="vertical" />
     </LinearLayout>
 
-    <CheckBox
-        android:id="@+id/layerVisible"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:contentDescription="@string/layer_visibility" />
-
-</LinearLayout>
 </LinearLayout>

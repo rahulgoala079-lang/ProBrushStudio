@@ -11,7 +11,20 @@ enum class BlendMode(val id: Int, val label: String) {
     SCREEN(2, "Screen"),
     OVERLAY(3, "Overlay"),
     ADD(4, "Add"),
-    COLOR_DODGE(5, "Color Dodge");
+    COLOR_DODGE(5, "Color Dodge"),
+    DARKEN(6, "Darken"),
+    COLOR_BURN(7, "Color Burn"),
+    LINEAR_BURN(8, "Linear Burn"),
+    LIGHTEN(9, "Lighten"),
+    LIGHTER_COLOR(10, "Lighter Color"),
+    SOFT_LIGHT(11, "Soft Light"),
+    HARD_LIGHT(12, "Hard Light"),
+    DIFFERENCE(13, "Difference"),
+    EXCLUSION(14, "Exclusion"),
+    HUE(15, "Hue"),
+    SATURATION(16, "Saturation"),
+    COLOR(17, "Color"),
+    LUMINOSITY(18, "Luminosity");
 
     companion object {
         fun fromId(id: Int): BlendMode {

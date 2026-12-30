@@ -137,6 +137,105 @@ class LayerAdapter(private val context: Context) : BaseAdapter() {
             onVisibilityChanged?.invoke(info, isChecked)
         }
 
+        // Procreate row extras: clipping arrow, blend-mode letter, inline accordion.
+        val clip = view.findViewById<TextView>(R.id.layerClip)
+        clip?.visibility = if (info.isClipped) View.VISIBLE else View.GONE
+
+        val letter = view.findViewById<TextView>(R.id.layerBlendLetter)
+        if (letter != null) {
+            letter.text = blendLetter(info.blendMode)
+            letter.setOnClickListener {
+                expandedLayerId = if (expandedLayerId == info.id) -1 else info.id
+                notifyDataSetChanged()
+            }
+        }
+
+        val accordion = view.findViewById<LinearLayout>(R.id.layerAccordion)
+        if (accordion != null) {
+            if (expandedLayerId == info.id && !info.isBackground) {
+                accordion.visibility = View.VISIBLE
+                val seek = view.findViewById<SeekBar>(R.id.layerAccordionOpacity)
+                seek.setOnSeekBarChangeListener(null)
+                seek.progress = (info.opacity * 100f).toInt().coerceIn(0, 100)
+                seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        if (fromUser) onAccordionOpacity?.invoke(info.id, progress / 100f)
+                    }
+
+                    override fun onStartTrackingTouch(bar: SeekBar?) = Unit
+                    override fun onStopTrackingTouch(bar: SeekBar?) = Unit
+                })
+                val list = view.findViewById<LinearLayout>(R.id.layerBlendList)
+                list.removeAllViews()
+                val density = context.resources.displayMetrics.density
+                for (mode in BlendMode.values()) {
+                    val row = TextView(context)
+                    row.text = mode.label
+                    row.textSize = 12f
+                    row.gravity = android.view.Gravity.CENTER_VERTICAL
+                    row.setPadding(
+                        (10f * density).toInt(), 0, (10f * density).toInt(), 0
+                    )
+                    row.setTextColor(
+                        if (mode == info.blendMode) 0xFF0A84FF.toInt() else 0xFFF5F5F7.toInt()
+                    )
+                    val lp = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, (34f * density).toInt()
+                    )
+                    lp.topMargin = (4f * density).toInt()
+                    row.layoutParams = lp
+                    row.setBackgroundResource(R.drawable.bg_anim_pill)
+                    row.isClickable = true
+                    row.setOnClickListener {
+                        onBlendSelected?.invoke(info.id, mode)
+                    }
+                    list.addView(row)
+                }
+            } else {
+                accordion.visibility = View.GONE
+            }
+        }
+
+        // Swipe-left quick actions (Lock | Dup | Del).
+        val swipeRow = view.findViewById<LinearLayout>(R.id.layerSwipeActions)
+        val rowBox = view.findViewById<LinearLayout>(R.id.layerRow)
+        if (swipeRow != null && rowBox != null) {
+            swipeRow.visibility = View.GONE
+            rowBox.translationX = 0f
+            val slop = 40f * context.resources.displayMetrics.density
+            var downX = 0f
+            rowBox.setOnTouchListener { _, ev ->
+                when (ev.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        downX = ev.rawX
+                        false
+                    }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        val dx = ev.rawX - downX
+                        if (dx < -slop) {
+                            swipeRow.visibility = View.VISIBLE
+                            rowBox.translationX = -(swipeRow.width.coerceAtLeast(1)).toFloat()
+                        }
+                        false
+                    }
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                        if (swipeRow.visibility != View.VISIBLE) rowBox.translationX = 0f
+                        false
+                    }
+                    else -> false
+                }
+            }
+            view.findViewById<TextView>(R.id.layerSwipeLock)?.setOnClickListener {
+                onSwipeAction?.invoke(info.id, "lock")
+            }
+            view.findViewById<TextView>(R.id.layerSwipeDuplicate)?.setOnClickListener {
+                onSwipeAction?.invoke(info.id, "duplicate")
+            }
+            view.findViewById<TextView>(R.id.layerSwipeDelete)?.setOnClickListener {
+                onSwipeAction?.invoke(info.id, "delete")
+            }
+        }
+
         view.setOnClickListener { onRowClick?.invoke(info) }
         return view
     }

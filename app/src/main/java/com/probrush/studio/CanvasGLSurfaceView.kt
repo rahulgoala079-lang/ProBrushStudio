@@ -557,11 +557,17 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     }
 
     fun setCanvasBackgroundColor(color: Int) {
+        bgColorCache = color
         queueEvent {
             renderer.setBackgroundColor(color)
             requestRender()
         }
     }
+
+    /** Last background colour applied through [setBackgroundColor]. */
+    private var bgColorCache: Int = android.graphics.Color.WHITE
+
+    fun backgroundLayerColor(): Int = bgColorCache
 
     fun setBackgroundVisible(visible: Boolean) {
         queueEvent {
