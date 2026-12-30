@@ -78,12 +78,15 @@ The eraser keeps the selected brush's stamp and feel — only the blend changes.
 toolbar pick the mode; the active one gets a `#2C2C2E` pill and the accent tint.
 
 **GPU Smudge** — shares the active brush's stamp texture, size, spacing and
-streamline. For every dab the renderer copies the active layer patch under the
-*previous* dab into a 256x256 `carry` FBO (`PICKUP_FRAGMENT_SHADER`, masked by the
-brush stamp) and stamps that patch at the current dab (`SMUDGE_FRAGMENT_SHADER`,
-premultiplied). The colour is dragged along the stroke; the opacity slider becomes
-the smudge pull strength while Smudge is active. Strokes go through the normal undo
-snapshot.
+streamline; it never paints the brush colour. Two 128x128 ping-pong carry targets
+hold the paint being dragged. On touch down the carry is cleared (blank canvas stays
+blank). For every dab: (1) the carried patch is stamped onto the layer masked by the
+soft brush tip and scaled by the pull strength (opacity slider), (2) the layer patch
+under the dab is mixed into the carry — `mix(oldCarry, newSample, 0.65)` — so the
+paint fades out like a blending stump. A dab whose carry alpha is below 0.004 is
+discarded, so an empty carry can never deposit black. The active tool is mirrored to
+the renderer on the GL thread (`CanvasRenderer.setTool` / `currentTool`). Strokes go
+through the normal undo snapshot.
 
 **Eyedropper loupe** — started by the middle square button in the left capsule or by
 long-pressing the canvas for 350 ms without moving. The 84dp loupe floats 60dp above
