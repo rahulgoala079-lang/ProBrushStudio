@@ -346,6 +346,20 @@ brush fragment shader is dual-texture: `uBrushTex` carries the stamp alpha and
 `uGrainTex` the tiled paper grain, so a light press shows grain while a hard press
 fills in smoothly.
 
+## Specialty brush categories
+
+The Brush Library sidebar now scrolls through 12 categories: Sketching, Inking,
+Painting, Calligraphy, Airbrushing, Luminance & FX, Manga & Screentones, **Textures**
+(Tarraleah, Grunge Wall, Old Paper / Parchment, Crosshatch Ink, Dotted Stipple,
+Woodgrain, Noise Sand), **Organics & Foliage** (Fern Leaf, Grass Blades, Tree Foliage,
+Pine Needles, Snowflakes / Dust, Rain Streaks, Flower Petals), **Spraypaints** (Medium
+Nozzle Spray, Fat Nozzle Drip, Flicks & Splatters, Fine Mist, Spatter Scatter),
+**Retro & Comic** (60s Comic Halftone, Newsprint Wash, VHS Scanlines, Distressed Stamp,
+Chalkboard Dust) and **Water & Elements** (Ocean Ripples, Billowing Clouds, Flame /
+Ember, Lightning / Crackle, Starfield / Galaxy, Bubbles) — 30 new presets, 61 in total.
+Their 256x256 tip and grain textures are generated lazily on the GL thread when a brush
+is first picked, so the library opens instantly.
+
 ## Manga Studio pack
 
 Canvas Actions (wrench) ▸ **Manga Studio** opens a bottom capsule with **Panel Cutter**,
