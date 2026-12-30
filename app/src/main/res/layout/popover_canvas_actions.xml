@@ -38,6 +38,11 @@
         android:text="@string/action_animation_assist" />
 
     <TextView
+        android:id="@+id/actionMangaStudio"
+        style="@style/PopoverRow"
+        android:text="@string/action_manga_studio" />
+
+    <TextView
         android:id="@+id/actionCropResize"
         style="@style/PopoverRow"
         android:text="@string/action_crop_resize" />

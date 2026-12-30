@@ -4065,6 +4065,25 @@ void main() {
         compositeDirty = true
     }
 
+    // =====================================================================
+    // Manga Studio: page frames, panels, speed lines, speech bubbles
+    // =====================================================================
+
+    /** Creates the dedicated Manga layer above the active one. */
+    fun mangaBegin() {
+        textBegin()
+    }
+
+    /** Draws a full-canvas manga bitmap (live preview) into the Manga layer. */
+    fun mangaPreview(bitmap: Bitmap) {
+        textUpdate(bitmap, canvasW * 0.5f, canvasH * 0.5f, 1f, 0f)
+    }
+
+    /** Bakes the Manga layer. */
+    fun mangaApply() {
+        textApply()
+    }
+
     fun textApply() {
         compositeDirty = true
         notifyHistory()

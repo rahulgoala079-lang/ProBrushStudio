@@ -141,6 +141,17 @@ class MainActivity : ComponentActivity() {
     private var pageAssistActive = false
     private var prefsPopup: PopupWindow? = null
     private var stabilizerPopup: PopupWindow? = null
+
+    // Manga Studio
+    private var mangaTool = 0
+    private var mangaStyle = 0
+    private var mangaBubbleStyle = 0
+    private var mangaDensity = 80
+    private var mangaInner = 180
+    private var mangaThick = 3
+    private var mangaCx = 0f
+    private var mangaCy = 0f
+    private var mangaLayerReady = false
     private var leftHanded = false
     private var flipCanvas = false
     private var fullScreen = false
@@ -418,6 +429,7 @@ class MainActivity : ComponentActivity() {
         transformModeDistort = findViewById(R.id.transformModeDistort)
         transformModeWarp = findViewById(R.id.transformModeWarp)
         wireCurvesAndFilters()
+        wireMangaStudio()
         findViewById<ImageView>(R.id.stabilizerButton).setOnClickListener {
             showStabilizerPopover()
         }
@@ -666,6 +678,10 @@ class MainActivity : ComponentActivity() {
 
     /** Closes whatever floating panel is open. Returns true when something was closed. */
     private fun handleBackPanel(): Boolean {
+        if (mangaTool != 0 || findViewById<View>(R.id.mangaBar).visibility == View.VISIBLE) {
+            closeMangaStudio()
+            return true
+        }
         if (cropping) {
             cancelCrop()
             return true
@@ -822,6 +838,10 @@ class MainActivity : ComponentActivity() {
         content.findViewById<TextView>(R.id.actionAnimationAssist).setOnClickListener {
             popup.dismiss()
             toggleAnimationAssist()
+        }
+        content.findViewById<TextView>(R.id.actionMangaStudio).setOnClickListener {
+            popup.dismiss()
+            openMangaStudio()
         }
         content.findViewById<TextView>(R.id.actionCropResize).setOnClickListener {
             popup.dismiss()
@@ -2276,6 +2296,193 @@ class MainActivity : ComponentActivity() {
         popup.setOnDismissListener { pbrMaterialPopup = null }
         popup.showAsDropDown(findViewById(R.id.pbrMaterialButton), 0, (4f * density).toInt())
         pbrMaterialPopup = popup
+    }
+
+    // =====================================================================
+    // Manga Studio pack: panel cutter, speed lines, speech bubbles, screentones
+    // =====================================================================
+
+    private fun wireMangaStudio() {
+        val overlay = findViewById<MangaToolOverlay>(R.id.mangaOverlay)
+        overlay.camera = canvasView.camera
+        overlay.onPoint = { x, y ->
+            mangaCx = x
+            mangaCy = y
+            renderMangaPreview()
+        }
+        overlay.onKnife = { x1, y1, x2, y2 ->
+            val bmp = MangaStudio.panelSplit(canvasWidth, canvasHeight, x1, y1, x2, y2)
+            mangaPushBitmap(bmp)
+            overlay.end()
+        }
+
+        fun bind(id: Int, tool: Int) {
+            findViewById<TextView>(id).setOnClickListener { v ->
+                tick(v)
+                selectMangaTool(tool)
+            }
+        }
+        bind(R.id.mangaPanelButton, 1)
+        bind(R.id.mangaSpeedButton, 2)
+        bind(R.id.mangaBubbleButton, 3)
+        bind(R.id.mangaToneButton, 4)
+
+        findViewById<TextView>(R.id.mangaBorderButton).setOnClickListener { v ->
+            tick(v)
+            mangaPushBitmap(MangaStudio.pageBorder(canvasWidth, canvasHeight))
+        }
+        findViewById<TextView>(R.id.mangaApplyButton).setOnClickListener { v ->
+            tick(v)
+            if (mangaLayerReady) {
+                queueManga { renderer.mangaApply() }
+                mangaLayerReady = false
+            }
+            closeMangaStudio()
+        }
+        findViewById<TextView>(R.id.mangaCloseButton).setOnClickListener { v ->
+            tick(v)
+            closeMangaStudio()
+        }
+        findViewById<TextView>(R.id.mangaStyleButton).setOnClickListener { v ->
+            tick(v)
+            if (mangaTool == 2) {
+                mangaStyle = (mangaStyle + 1) % 3
+            } else {
+                mangaBubbleStyle = (mangaBubbleStyle + 1) % 4
+            }
+            refreshMangaControls()
+            renderMangaPreview()
+        }
+
+        val densitySeek = findViewById<SeekBar>(R.id.mangaDensitySeek)
+        densitySeek.progress = mangaDensity - 20
+        densitySeek.setOnSeekBarChangeListener(simpleSeek { p -> mangaDensity = p + 20; renderMangaPreview() })
+        val radiusSeek = findViewById<SeekBar>(R.id.mangaRadiusSeek)
+        radiusSeek.progress = mangaInner
+        radiusSeek.setOnSeekBarChangeListener(simpleSeek { p -> mangaInner = p; renderMangaPreview() })
+        val thickSeek = findViewById<SeekBar>(R.id.mangaThickSeek)
+        thickSeek.progress = mangaThick * 10
+        thickSeek.setOnSeekBarChangeListener(simpleSeek { p -> mangaThick = (p / 10).coerceAtLeast(1); renderMangaPreview() })
+    }
+
+    private fun simpleSeek(onChange: (Int) -> Unit): SeekBar.OnSeekBarChangeListener {
+        return object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                onChange(progress)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        }
+    }
+
+    private fun openMangaStudio() {
+        mangaCx = canvasWidth * 0.5f
+        mangaCy = canvasHeight * 0.5f
+        findViewById<View>(R.id.mangaBar).visibility = View.VISIBLE
+        canvasView.inputLocked = true
+        refreshMangaControls()
+    }
+
+    private fun closeMangaStudio() {
+        mangaTool = 0
+        mangaLayerReady = false
+        findViewById<View>(R.id.mangaBar).visibility = View.GONE
+        findViewById<View>(R.id.mangaControls).visibility = View.GONE
+        findViewById<MangaToolOverlay>(R.id.mangaOverlay).end()
+        canvasView.inputLocked = false
+    }
+
+    private fun selectMangaTool(tool: Int) {
+        if (tool == 4) {
+            // Screentones: jump straight to the Manga brush category.
+            closeMangaStudio()
+            showBrushLibraryPopover()
+            return
+        }
+        mangaTool = tool
+        val overlay = findViewById<MangaToolOverlay>(R.id.mangaOverlay)
+        findViewById<View>(R.id.mangaControls).visibility =
+            if (tool == 2 || tool == 3) View.VISIBLE else View.GONE
+        when (tool) {
+            1 -> {
+                overlay.begin(MangaToolOverlay.MODE_KNIFE, mangaCx, mangaCy, 0f)
+                mangaHint(getString(R.string.manga_knife_hint))
+            }
+            2 -> {
+                overlay.begin(MangaToolOverlay.MODE_POINT, mangaCx, mangaCy, 0f)
+                renderMangaPreview()
+            }
+            3 -> {
+                overlay.begin(MangaToolOverlay.MODE_BUBBLE, mangaCx, mangaCy, mangaBubbleRadius())
+                renderMangaPreview()
+            }
+            else -> overlay.end()
+        }
+        refreshMangaControls()
+    }
+
+    private fun mangaBubbleRadius(): Float = 200f
+
+    private fun refreshMangaControls() {
+        val styleButton = findViewById<TextView>(R.id.mangaStyleButton)
+        styleButton.text = if (mangaTool == 3) {
+            getString(
+                when (mangaBubbleStyle) {
+                    0 -> R.string.manga_bubble_oval
+                    1 -> R.string.manga_bubble_thought
+                    2 -> R.string.manga_bubble_shout
+                    else -> R.string.manga_bubble_narration
+                }
+            )
+        } else {
+            getString(
+                when (mangaStyle) {
+                    0 -> R.string.manga_style_radial
+                    1 -> R.string.manga_style_parallel
+                    else -> R.string.manga_style_flash
+                }
+            )
+        }
+    }
+
+    private fun mangaHint(text: String) {
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+    }
+
+    /** Renders the live preview of the active manga tool into the Manga layer. */
+    private fun renderMangaPreview() {
+        if (mangaTool == 2) {
+            val bmp = MangaStudio.speedLines(
+                canvasWidth, canvasHeight, mangaStyle, mangaDensity,
+                mangaInner.toFloat(), mangaThick.toFloat(), mangaCx, mangaCy
+            )
+            mangaPushBitmap(bmp)
+        } else if (mangaTool == 3) {
+            val r = mangaBubbleRadius()
+            val tailX = mangaCx + r * 0.9f
+            val tailY = mangaCy + r * 1.15f
+            val bmp = MangaStudio.speechBubble(
+                canvasWidth, canvasHeight, mangaBubbleStyle, mangaCx, mangaCy, r, tailX, tailY
+            )
+            mangaPushBitmap(bmp)
+        }
+    }
+
+    /** Creates the Manga layer once, then previews [bmp] into it. */
+    private fun mangaPushBitmap(bmp: android.graphics.Bitmap) {
+        queueManga {
+            if (!mangaLayerReady) {
+                renderer.mangaBegin()
+                mangaLayerReady = true
+            }
+            renderer.mangaPreview(bmp)
+        }
+    }
+
+    private fun queueManga(block: () -> Unit) {
+        canvasView.queueEvent { block() }
+        canvasView.requestRender()
     }
 
     // =====================================================================

@@ -71,10 +71,11 @@ object BrushPresets {
     const val CALLIGRAPHY = "Calligraphy"
     const val AIRBRUSHING = "Airbrushing"
     const val LUMINANCE = "Luminance & FX"
+    const val MANGA = "Manga & Screentones"
     const val CUSTOM = "Imported / Custom"
 
     val CATEGORIES: List<String> = listOf(
-        SKETCHING, INKING, PAINTING, CALLIGRAPHY, AIRBRUSHING, LUMINANCE
+        SKETCHING, INKING, PAINTING, CALLIGRAPHY, AIRBRUSHING, LUMINANCE, MANGA
     )
 
     private fun brush(
@@ -268,14 +269,57 @@ object BrushPresets {
             size = 110f, opacity = 0.45f, flow = 0.25f, spacing = 0.12f, hardness = 0.10f,
             scatter = 0.50f, rotationJitter = 1.0f, grain = 0.60f, streamline = 0.10f,
             taper = 0.20f, pressureSize = 0.35f, pressureOpacity = 0.70f
+        ),
+        // ---- Manga & Screentones ----------------------------------------------
+        brush(
+            "g-pen", "G-Pen (Manga Inker)", MANGA, BrushTextureKind.INK,
+            size = 14f, opacity = 1f, flow = 1f, spacing = 0.04f, hardness = 0.95f,
+            grain = 0.05f, streamline = 0.75f, taper = 0.55f,
+            pressureSize = 0.60f, pressureOpacity = 0.30f
+        ),
+        brush(
+            "maru-pen", "Maru-Pen (Fine Detail)", MANGA, BrushTextureKind.INK,
+            size = 6f, opacity = 1f, flow = 1f, spacing = 0.03f, hardness = 1f,
+            grain = 0.02f, streamline = 0.50f, taper = 0.70f,
+            pressureSize = 0.55f, pressureOpacity = 0.30f
+        ),
+        brush(
+            "screentone-20", "Screentone 20% (Light Dots)", MANGA, BrushTextureKind.CUSTOM,
+            size = 90f, opacity = 1f, flow = 0.85f, spacing = 0.14f, hardness = 1f,
+            grain = 0f, streamline = 0.30f, taper = 0.05f,
+            pressureSize = 0.10f, pressureOpacity = 0.10f
+        ),
+        brush(
+            "screentone-50", "Screentone 50% (Shadow Dots)", MANGA, BrushTextureKind.CUSTOM,
+            size = 90f, opacity = 1f, flow = 0.85f, spacing = 0.14f, hardness = 1f,
+            grain = 0f, streamline = 0.30f, taper = 0.05f,
+            pressureSize = 0.10f, pressureOpacity = 0.10f
+        ),
+        brush(
+            "crosshatch-tone", "Crosshatch & Gradient Tone", MANGA, BrushTextureKind.CUSTOM,
+            size = 100f, opacity = 1f, flow = 0.85f, spacing = 0.16f, hardness = 1f,
+            grain = 0f, streamline = 0.25f, taper = 0.05f,
+            pressureSize = 0.10f, pressureOpacity = 0.10f
         )
     )
+
+    /** Bundled screentone pattern assets for the Manga brushes. */
+    fun applyMangaAssets(presets: List<BrushPreset>) {
+        for (p in presets) {
+            when (p.id) {
+                "screentone-20" -> p.assetShape = "screentone_20"
+                "screentone-50" -> p.assetShape = "screentone_50"
+                "crosshatch-tone" -> p.assetShape = "crosshatch_tone"
+            }
+        }
+    }
 
     /** Inking and Calligraphy brushes get a stronger 75% motion filter out of the box. */
     init {
         for (p in ALL) {
             if (p.category == INKING || p.category == CALLIGRAPHY) p.motionFilter = 0.75f
         }
+        applyMangaAssets(ALL)
     }
 
     fun byCategory(category: String): List<BrushPreset> = ALL.filter { it.category == category }

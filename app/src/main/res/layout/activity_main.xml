@@ -1007,6 +1007,133 @@
             android:text="@string/transform_cancel" />
     </LinearLayout>
 
+    <!-- Manga Studio interactive overlay -->
+    <com.probrush.studio.MangaToolOverlay
+        android:id="@+id/mangaOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
+    <!-- Manga Studio tools capsule -->
+    <LinearLayout
+        android:id="@+id/mangaBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginLeft="8dp"
+        android:layout_marginRight="8dp"
+        android:layout_marginBottom="18dp"
+        android:background="@drawable/bg_bar_capsule"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="6dp"
+        android:paddingTop="5dp"
+        android:paddingRight="6dp"
+        android:paddingBottom="5dp"
+        android:visibility="gone">
+
+        <HorizontalScrollView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/mangaPanelButton"
+                    style="@style/BottomPill"
+                    android:text="@string/manga_panel_cutter" />
+
+                <TextView
+                    android:id="@+id/mangaSpeedButton"
+                    style="@style/BottomPill"
+                    android:text="@string/manga_speed_lines" />
+
+                <TextView
+                    android:id="@+id/mangaBubbleButton"
+                    style="@style/BottomPill"
+                    android:text="@string/manga_speech_bubbles" />
+
+                <TextView
+                    android:id="@+id/mangaToneButton"
+                    style="@style/BottomPill"
+                    android:text="@string/manga_screentones" />
+
+                <TextView
+                    android:id="@+id/mangaBorderButton"
+                    style="@style/BottomPill"
+                    android:text="@string/manga_page_border" />
+            </LinearLayout>
+        </HorizontalScrollView>
+
+        <TextView
+            android:id="@+id/mangaApplyButton"
+            style="@style/BottomPill"
+            android:background="@drawable/bg_pill_apply"
+            android:paddingLeft="14dp"
+            android:paddingRight="14dp"
+            android:text="@string/transform_apply"
+            android:textColor="#FFFFFFFF" />
+
+        <TextView
+            android:id="@+id/mangaCloseButton"
+            style="@style/BottomPill"
+            android:background="@drawable/bg_pill_cancel"
+            android:paddingLeft="14dp"
+            android:paddingRight="14dp"
+            android:text="@string/transform_cancel"
+            android:textColor="#FFFF453A" />
+    </LinearLayout>
+
+    <!-- Manga Studio per-tool controls -->
+    <LinearLayout
+        android:id="@+id/mangaControls"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginLeft="8dp"
+        android:layout_marginRight="8dp"
+        android:layout_marginBottom="74dp"
+        android:background="@drawable/bg_bar_capsule"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="10dp"
+        android:paddingTop="4dp"
+        android:paddingRight="10dp"
+        android:paddingBottom="4dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/mangaStyleButton"
+            style="@style/BottomPill"
+            android:text="@string/manga_style_radial" />
+
+        <SeekBar
+            android:id="@+id/mangaDensitySeek"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:max="180" />
+
+        <SeekBar
+            android:id="@+id/mangaRadiusSeek"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:max="400" />
+
+        <SeekBar
+            android:id="@+id/mangaThickSeek"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:max="100" />
+    </LinearLayout>
+
     <!-- Full-screen mode restore button (translucent corner fallback) -->
     <TextView
         android:id="@+id/fullScreenRestore"
