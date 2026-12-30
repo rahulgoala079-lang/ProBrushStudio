@@ -172,6 +172,20 @@ to `Movies/ProBrushStudio`, with a Share dialog at the end.
 - **First launch** — when the gallery is empty, "Artwork 1" (2048×2048, white) is
   created automatically so the app never opens to a blank gallery.
 
+## Brush Library (26 brushes, 6 categories)
+
+The Brush Library popover is a 340×420 Procreate split-column card: a 115dp dark
+category sidebar on the left (Sketching, Inking, Painting, Calligraphy, Airbrushing,
+Luminance & FX) and the brushes of the selected category on the right, each with a live
+curved stroke preview, plus the Streamline / Spacing / Taper quick-tune sliders.
+
+Every brush is fully procedural: `BrushTextureGenerator` renders a 256×256 stamp on the
+GL thread from a `uKind` switch with 19 stamp kinds (pencil, ink, chisel, airbrush,
+watercolour, charcoal, pastel, dry ink, bristle, flat, gouache, nozzle, hard air,
+spray, glow, bokeh, smoke, script nib, marker), and the preset drives size, opacity,
+flow, spacing, hardness, scatter, rotation jitter, grain, wet edge, streamline, taper
+and pressure response.
+
 ## Step 9: gallery, projects, canvas sizes
 
 `GalleryActivity` is the launcher: a 2-column dark grid of saved artworks (thumbnail,
