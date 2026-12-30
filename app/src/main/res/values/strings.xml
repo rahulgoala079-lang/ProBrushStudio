@@ -41,8 +41,6 @@
     <string name="brush_spacing">SPACING</string>
     <string name="brush_taper">TAPER</string>
     <string name="brush_reset">Reset Brush</string>
-    <string name="export_done">Saved to %1$s</string>
-    <string name="export_failed">Export failed: %1$s</string>
 
     <string name="layer_add">+</string>
     <string name="layer_hint">Tap a layer to edit it. + adds a layer above the active one.</string>
