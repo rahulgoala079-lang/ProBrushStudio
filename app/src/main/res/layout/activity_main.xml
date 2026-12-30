@@ -247,6 +247,134 @@
             android:text="@string/transform_cancel" />
     </LinearLayout>
 
+    <!-- Bottom adjustment capsule (HSB / Color Balance preview) -->
+    <LinearLayout
+        android:id="@+id/adjustmentBar"
+        android:layout_width="310dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="18dp"
+        android:background="@drawable/bg_popover"
+        android:orientation="vertical"
+        android:paddingLeft="12dp"
+        android:paddingTop="10dp"
+        android:paddingRight="12dp"
+        android:paddingBottom="8dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/adjustmentTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/adjustmentCompareState"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="@color/accent_bright"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/adjustmentLabel1"
+                android:layout_width="118dp"
+                android:layout_height="wrap_content"
+                android:textColor="@color/text_dim"
+                android:textSize="10sp" />
+
+            <SeekBar
+                android:id="@+id/adjustmentSeek1"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/adjustmentLabel2"
+                android:layout_width="118dp"
+                android:layout_height="wrap_content"
+                android:textColor="@color/text_dim"
+                android:textSize="10sp" />
+
+            <SeekBar
+                android:id="@+id/adjustmentSeek2"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/adjustmentLabel3"
+                android:layout_width="118dp"
+                android:layout_height="wrap_content"
+                android:textColor="@color/text_dim"
+                android:textSize="10sp" />
+
+            <SeekBar
+                android:id="@+id/adjustmentSeek3"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/adjustmentEye"
+                style="@style/TopButton"
+                android:text="@string/adjustment_eye" />
+
+            <TextView
+                android:id="@+id/adjustmentReset"
+                style="@style/TopButton"
+                android:text="@string/adjustment_reset" />
+
+            <TextView
+                android:id="@+id/adjustmentCancel"
+                style="@style/TopButton"
+                android:text="@string/transform_cancel" />
+
+            <TextView
+                android:id="@+id/adjustmentApply"
+                style="@style/TopButton"
+                android:text="@string/transform_apply" />
+        </LinearLayout>
+    </LinearLayout>
+
     <!-- Dimmed scrim behind the layers drawer: tap to close, blocks the canvas -->
     <View
         android:id="@+id/drawerScrim"

@@ -190,6 +190,51 @@ void main() {
 }
 """
 
+        // ---- colour adjustments: HSB + colour balance ---------------------------
+        private const val ADJUST_FRAGMENT_SHADER = """#version 300 es
+precision mediump float;
+in vec2 vUv;
+uniform sampler2D uSrc;
+uniform float uHue;
+uniform float uSat;
+uniform float uBright;
+uniform vec3 uBalance;
+out vec4 fragColor;
+
+vec3 rgb2hsv(vec3 c) {
+    vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+    vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+    vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+    float d = q.x - min(q.w, q.y);
+    float e = 1.0e-10;
+    return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+}
+
+vec3 hsv2rgb(vec3 c) {
+    vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+    vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+    return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+}
+
+void main() {
+    vec4 s = texture(uSrc, vUv);
+    float a = s.a;
+    if (a <= 0.0001) {
+        // Fully transparent pixels stay clean: no dark fringe from un-premultiplying.
+        fragColor = vec4(0.0);
+        return;
+    }
+    vec3 rgb = s.rgb / a;                 // un-premultiply
+    vec3 hsv = rgb2hsv(rgb);
+    hsv.x = fract(hsv.x + uHue / 360.0);
+    hsv.y = clamp(hsv.y * uSat, 0.0, 1.0);
+    hsv.z = clamp(hsv.z + uBright, 0.0, 1.0);
+    rgb = hsv2rgb(hsv);
+    rgb = clamp(rgb + uBalance * 0.5, 0.0, 1.0);
+    fragColor = vec4(rgb * a, a);         // re-premultiply
+}
+"""
+
         // ---- selection: flat white fill (stencil mask) -------------------------
         private const val FLAT_FRAGMENT_SHADER = """#version 300 es
 precision mediump float;
@@ -436,6 +481,19 @@ void main() {
 
     private var strokeMode = ToolMode.BRUSH
 
+    // ---- colour adjustments ----------------------------------------------------
+    private var adjSourceFbo = 0
+    private var adjSourceTex = 0
+    private var adjProgram = 0
+    private var uAdjMatrix = -1
+    private var uAdjSize = -1
+    private var uAdjSrc = -1
+    private var uAdjHue = -1
+    private var uAdjSat = -1
+    private var uAdjBright = -1
+    private var uAdjBalance = -1
+    private var adjActive = false
+
     // ---- selection / transform ------------------------------------------------
     private var selMaskFbo = 0
     private var selMaskTex = 0
@@ -541,6 +599,7 @@ void main() {
         createCarryTarget()
         buildGuideProgram()
         createSelectionTargets()
+        createAdjustmentTarget()
 
         layers.initialize()
         undoManager = UndoManager(layers, CANVAS_SIZE, CANVAS_SIZE)
@@ -922,7 +981,7 @@ void main() {
         }
         layers.release()
 
-        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, blendProgram, shadowProgram, smudgeProgram, pickupProgram, lineProgram, flatProgram, selLiftProgram, selEraseProgram)) {
+        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, blendProgram, shadowProgram, smudgeProgram, pickupProgram, lineProgram, flatProgram, selLiftProgram, selEraseProgram, adjProgram)) {
             if (p != 0) GLES30.glDeleteProgram(p)
         }
         brushProgram = 0
@@ -936,6 +995,7 @@ void main() {
         flatProgram = 0
         selLiftProgram = 0
         selEraseProgram = 0
+        adjProgram = 0
         guideVertexCount = 0
 
         val buffers = intArrayOf(quadVbo, brushQuadVbo, instanceVbo, lineVbo, polyVbo)
@@ -948,7 +1008,7 @@ void main() {
         lineVbo = 0
         polyVbo = 0
 
-        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex[0], carryTex[1], selMaskTex, selTex)
+        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex[0], carryTex[1], selMaskTex, selTex, adjSourceTex)
         for (t in textures) {
             if (t != 0) GLES30.glDeleteTextures(1, intArrayOf(t), 0)
         }
@@ -964,7 +1024,7 @@ void main() {
         carryIndex = 0
         compositeTex = 0
 
-        val fbos = intArrayOf(compFboA, compFboB, thumbFbo, carryFbo[0], carryFbo[1], selMaskFbo, selFbo)
+        val fbos = intArrayOf(compFboA, compFboB, thumbFbo, carryFbo[0], carryFbo[1], selMaskFbo, selFbo, adjSourceFbo)
         for (f in fbos) {
             if (f != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(f), 0)
         }
@@ -977,6 +1037,9 @@ void main() {
         selFbo = 0
         selMaskTex = 0
         selTex = 0
+        adjSourceFbo = 0
+        adjSourceTex = 0
+        adjActive = false
         if (selStencilRb != 0) {
             GLES30.glDeleteRenderbuffers(1, intArrayOf(selStencilRb), 0)
             selStencilRb = 0
@@ -1015,6 +1078,7 @@ void main() {
         flatProgram = linkProgram(QUAD_VERTEX_SHADER, FLAT_FRAGMENT_SHADER)
         selLiftProgram = linkProgram(QUAD_VERTEX_SHADER, SEL_LIFT_FRAGMENT_SHADER)
         selEraseProgram = linkProgram(QUAD_VERTEX_SHADER, SEL_ERASE_FRAGMENT_SHADER)
+        adjProgram = linkProgram(QUAD_VERTEX_SHADER, ADJUST_FRAGMENT_SHADER)
 
         if (brushProgram != 0) {
             uBrushViewProj = GLES30.glGetUniformLocation(brushProgram, "uViewProj")
@@ -1064,6 +1128,15 @@ void main() {
             uPickupCanvas = GLES30.glGetUniformLocation(pickupProgram, "uCanvas")
             uPickupOld = GLES30.glGetUniformLocation(pickupProgram, "uCarryOld")
             uPickupMix = GLES30.glGetUniformLocation(pickupProgram, "uMix")
+        }
+        if (adjProgram != 0) {
+            uAdjMatrix = GLES30.glGetUniformLocation(adjProgram, "uMatrix")
+            uAdjSize = GLES30.glGetUniformLocation(adjProgram, "uSize")
+            uAdjSrc = GLES30.glGetUniformLocation(adjProgram, "uSrc")
+            uAdjHue = GLES30.glGetUniformLocation(adjProgram, "uHue")
+            uAdjSat = GLES30.glGetUniformLocation(adjProgram, "uSat")
+            uAdjBright = GLES30.glGetUniformLocation(adjProgram, "uBright")
+            uAdjBalance = GLES30.glGetUniformLocation(adjProgram, "uBalance")
         }
         if (flatProgram != 0) {
             uFlatMatrix = GLES30.glGetUniformLocation(flatProgram, "uMatrix")
@@ -2018,6 +2091,102 @@ void main() {
     }
 
     val hasFloatingSelection: Boolean get() = selFloating
+
+    // =====================================================================
+    // Colour adjustments (HSB + colour balance)
+    // =====================================================================
+
+    /** 2048x2048 target that keeps the untouched layer while an adjustment previews. */
+    private fun createAdjustmentTarget() {
+        val ids = IntArray(1)
+        GLES30.glGenTextures(1, ids, 0)
+        adjSourceTex = ids[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, adjSourceTex)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, CANVAS_SIZE, CANVAS_SIZE, 0,
+            GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null
+        )
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+
+        GLES30.glGenFramebuffers(1, ids, 0)
+        adjSourceFbo = ids[0]
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, adjSourceFbo)
+        GLES30.glFramebufferTexture2D(
+            GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+            GLES30.GL_TEXTURE_2D, adjSourceTex, 0
+        )
+        val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+        if (status != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            Log.e(TAG, "Adjustment source FBO not complete: 0x" + Integer.toHexString(status))
+        }
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        adjActive = false
+    }
+
+    /** Starts an adjustment session: clones the active layer and pushes an undo entry. */
+    fun adjustmentBegin() {
+        val layer = layers.activeLayer ?: return
+        if (layer.isBackground || adjSourceFbo == 0) return
+        drawPendingDabs()
+        undoManager?.pushPixels(layer.id)
+        notifyHistory()
+        blitTexture(layer.texture, adjSourceFbo)
+        adjActive = true
+        compositeDirty = true
+    }
+
+    /**
+     * Live preview: renders the adjustment shader from the untouched source texture into
+     * the active layer FBO. With [compare] the original source is shown instead.
+     * params = [hueDegrees, saturation, brightness, redCyan, greenMagenta, blueYellow].
+     */
+    fun adjustmentPreview(params: FloatArray, compare: Boolean) {
+        val layer = layers.activeLayer ?: return
+        if (!adjActive || layer.isBackground) return
+
+        if (compare || adjProgram == 0) {
+            blitTexture(adjSourceTex, layer.fbo)
+        } else {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, layer.fbo)
+            GLES30.glViewport(0, 0, CANVAS_SIZE, CANVAS_SIZE)
+            GLES30.glDisable(GLES30.GL_BLEND)
+            GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+            GLES30.glUseProgram(adjProgram)
+            GLES30.glUniformMatrix4fv(uAdjMatrix, 1, false, unitToNdc, 0)
+            GLES30.glUniform2f(uAdjSize, 1f, 1f)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, adjSourceTex)
+            GLES30.glUniform1i(uAdjSrc, 0)
+            GLES30.glUniform1f(uAdjHue, params[0])
+            GLES30.glUniform1f(uAdjSat, params[1])
+            GLES30.glUniform1f(uAdjBright, params[2])
+            GLES30.glUniform3f(uAdjBalance, params[3], params[4], params[5])
+            drawUnitQuad()
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        }
+        compositeDirty = true
+    }
+
+    /** Bakes the preview: the layer already holds the adjusted pixels. */
+    fun adjustmentApply() {
+        adjActive = false
+        compositeDirty = true
+        notifyHistory()
+    }
+
+    /** Cancels: restores the layer from the snapshot and drops the undo entry. */
+    fun adjustmentCancel() {
+        adjActive = false
+        undoManager?.restoreTopPixels()
+        undoManager?.dropTopPixels()
+        compositeDirty = true
+        notifyHistory()
+    }
+
+    val isAdjusting: Boolean get() = adjActive
 
     // =====================================================================
     // Screen rendering

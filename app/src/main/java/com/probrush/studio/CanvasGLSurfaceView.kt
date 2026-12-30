@@ -489,6 +489,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     // =====================================================================
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (inputLocked) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> onDown(event)
             MotionEvent.ACTION_POINTER_DOWN -> onPointerDown(event)
@@ -673,6 +674,38 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         val cy = canvasPoint[1]
         queueEvent { renderer.pickColor(cx, cy) }
         onEyedropperMove?.invoke(screenX, screenY)
+    }
+
+    /** True while an adjustment preview is open: the canvas ignores touches. */
+    var inputLocked: Boolean = false
+
+    /** Starts a colour-adjustment session (clones the layer, pushes undo). */
+    fun beginAdjustment() {
+        queueEvent { renderer.adjustmentBegin() }
+        requestRender()
+    }
+
+    /** Live preview with the packed HSB / colour-balance parameters. */
+    fun adjustmentPreview(params: FloatArray, compare: Boolean) {
+        val copy = params.copyOf()
+        queueEvent { renderer.adjustmentPreview(copy, compare) }
+        requestRender()
+    }
+
+    fun applyAdjustment() {
+        queueEvent {
+            renderer.adjustmentApply()
+            requestRender()
+        }
+        requestRender()
+    }
+
+    fun cancelAdjustment() {
+        queueEvent {
+            renderer.adjustmentCancel()
+            requestRender()
+        }
+        requestRender()
     }
 
     /** Switches the active tool on the GL thread (Brush / Smudge / Eraser). */

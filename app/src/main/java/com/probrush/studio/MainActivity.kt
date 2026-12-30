@@ -78,6 +78,23 @@ class MainActivity : ComponentActivity() {
     private lateinit var transformBar: View
 
     private var actionsPopup: PopupWindow? = null
+    private var adjustmentsPopup: PopupWindow? = null
+
+    private val adjustment = AdjustmentManager()
+    private val adjustmentParams = FloatArray(6)
+    private lateinit var adjustmentBar: View
+    private lateinit var adjustmentTitle: TextView
+    private lateinit var adjustmentCompareState: TextView
+    private lateinit var adjustmentLabel1: TextView
+    private lateinit var adjustmentLabel2: TextView
+    private lateinit var adjustmentLabel3: TextView
+    private lateinit var adjustmentSeek1: SeekBar
+    private lateinit var adjustmentSeek2: SeekBar
+    private lateinit var adjustmentSeek3: SeekBar
+    private lateinit var adjustmentEye: TextView
+    private lateinit var adjustmentReset: TextView
+    private lateinit var adjustmentCancel: TextView
+    private lateinit var adjustmentApply: TextView
     private var layerOptionsDialog: AlertDialog? = null
     private var lastBackPress = 0L
 
@@ -151,6 +168,21 @@ class MainActivity : ComponentActivity() {
         selectionButton = findViewById(R.id.selectionButton)
         selectionOverlay.source = canvasView
 
+        adjustmentBar = findViewById(R.id.adjustmentBar)
+        adjustmentTitle = findViewById(R.id.adjustmentTitle)
+        adjustmentCompareState = findViewById(R.id.adjustmentCompareState)
+        adjustmentLabel1 = findViewById(R.id.adjustmentLabel1)
+        adjustmentLabel2 = findViewById(R.id.adjustmentLabel2)
+        adjustmentLabel3 = findViewById(R.id.adjustmentLabel3)
+        adjustmentSeek1 = findViewById(R.id.adjustmentSeek1)
+        adjustmentSeek2 = findViewById(R.id.adjustmentSeek2)
+        adjustmentSeek3 = findViewById(R.id.adjustmentSeek3)
+        adjustmentEye = findViewById(R.id.adjustmentEye)
+        adjustmentReset = findViewById(R.id.adjustmentReset)
+        adjustmentCancel = findViewById(R.id.adjustmentCancel)
+        adjustmentApply = findViewById(R.id.adjustmentApply)
+        wireAdjustmentBar()
+
         onBackPressedDispatcher.addCallback(this, backCallback)
 
         wireLayers()
@@ -172,6 +204,7 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         colorPopup?.dismiss()
         brushPopup?.dismiss()
+        adjustmentsPopup?.dismiss()
         canvasView.onPause()
     }
 
@@ -201,7 +234,7 @@ class MainActivity : ComponentActivity() {
 
         adjustmentsButton.setOnClickListener { view ->
             tick(view)
-            showInfoDialog(R.string.action_adjustments, R.string.adjustments_placeholder)
+            showAdjustmentsPopover()
         }
 
         selectionButton.setOnClickListener { view ->
@@ -279,6 +312,10 @@ class MainActivity : ComponentActivity() {
 
     /** Closes whatever floating panel is open. Returns true when something was closed. */
     private fun handleBackPanel(): Boolean {
+        if (adjustment.active) {
+            cancelAdjustment()
+            return true
+        }
         if (canvasView.selection.active) {
             canvasView.cancelSelection()
             updateSelectionBars()
@@ -637,6 +674,162 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }.start()
+    }
+
+    // =====================================================================
+    // Adjustments (HSB + Color Balance)
+    // =====================================================================
+
+    private fun showAdjustmentsPopover() {
+        adjustmentsPopup?.dismiss()
+        val content = layoutInflater.inflate(R.layout.popover_adjustments, null)
+        val density = resources.displayMetrics.density
+        val popupWidth = (252f * density).toInt()
+        val popup = PopupWindow(content, popupWidth, ViewGroup.LayoutParams.WRAP_CONTENT, true)
+        popup.isOutsideTouchable = true
+        popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        popup.elevation = 14f * density
+
+        content.findViewById<TextView>(R.id.adjustHsb).setOnClickListener {
+            popup.dismiss()
+            startAdjustment(AdjustmentKind.HSB)
+        }
+        content.findViewById<TextView>(R.id.adjustColorBalance).setOnClickListener {
+            popup.dismiss()
+            startAdjustment(AdjustmentKind.COLOR_BALANCE)
+        }
+        popup.setOnDismissListener { adjustmentsPopup = null }
+        popup.showAsDropDown(adjustmentsButton, 0, (6f * density).toInt())
+        adjustmentsPopup = popup
+    }
+
+    private fun wireAdjustmentBar() {
+        adjustmentSeek1.setOnSeekBarChangeListener(adjustmentListener(0))
+        adjustmentSeek2.setOnSeekBarChangeListener(adjustmentListener(1))
+        adjustmentSeek3.setOnSeekBarChangeListener(adjustmentListener(2))
+
+        adjustmentEye.setOnClickListener {
+            adjustment.compare = !adjustment.compare
+            adjustmentCompareState.text = getString(
+                if (adjustment.compare) R.string.adjustment_before else R.string.adjustment_after
+            )
+            adjustmentEye.isSelected = adjustment.compare
+            updateAdjustmentPreview()
+        }
+        adjustmentReset.setOnClickListener {
+            adjustment.reset()
+            configureAdjustmentSliders()
+            updateAdjustmentLabels()
+            updateAdjustmentPreview()
+        }
+        adjustmentCancel.setOnClickListener { cancelAdjustment() }
+        adjustmentApply.setOnClickListener { applyAdjustment() }
+    }
+
+    private fun adjustmentListener(index: Int): SeekBar.OnSeekBarChangeListener {
+        return object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                applySeekValue(index, progress)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        }
+    }
+
+    private fun applySeekValue(index: Int, progress: Int) {
+        if (adjustment.kind == AdjustmentKind.HSB) {
+            when (index) {
+                0 -> adjustment.hueShift = (progress - 180).toFloat()
+                1 -> adjustment.saturation = progress / 100f
+                2 -> adjustment.brightness = (progress - 100) / 100f
+            }
+        } else {
+            val v = (progress - 100) / 100f
+            when (index) {
+                0 -> adjustment.redCyan = v
+                1 -> adjustment.greenMagenta = v
+                2 -> adjustment.blueYellow = v
+            }
+        }
+        updateAdjustmentLabels()
+        updateAdjustmentPreview()
+    }
+
+    private fun startAdjustment(kind: AdjustmentKind) {
+        if (adjustment.active) cancelAdjustment()
+        adjustment.active = true
+        adjustment.kind = kind
+        adjustment.reset()
+        adjustmentTitle.text = kind.title
+        adjustmentCompareState.text = getString(R.string.adjustment_after)
+        adjustmentEye.isSelected = false
+
+        canvasView.inputLocked = true
+        canvasView.beginAdjustment()
+        fadeHud(0f, 150L)
+        selectionBar.visibility = View.GONE
+        transformBar.visibility = View.GONE
+        adjustmentBar.visibility = View.VISIBLE
+
+        configureAdjustmentSliders()
+        updateAdjustmentLabels()
+        updateAdjustmentPreview()
+    }
+
+    private fun configureAdjustmentSliders() {
+        if (adjustment.kind == AdjustmentKind.HSB) {
+            adjustmentSeek1.max = 360
+            adjustmentSeek1.progress = (adjustment.hueShift + 180f).roundToInt()
+            adjustmentSeek2.max = 200
+            adjustmentSeek2.progress = (adjustment.saturation * 100f).roundToInt()
+            adjustmentSeek3.max = 200
+            adjustmentSeek3.progress = ((adjustment.brightness + 1f) * 100f).roundToInt()
+        } else {
+            adjustmentSeek1.max = 200
+            adjustmentSeek1.progress = ((adjustment.redCyan + 1f) * 100f).roundToInt()
+            adjustmentSeek2.max = 200
+            adjustmentSeek2.progress = ((adjustment.greenMagenta + 1f) * 100f).roundToInt()
+            adjustmentSeek3.max = 200
+            adjustmentSeek3.progress = ((adjustment.blueYellow + 1f) * 100f).roundToInt()
+        }
+    }
+
+    private fun updateAdjustmentLabels() {
+        if (adjustment.kind == AdjustmentKind.HSB) {
+            adjustmentLabel1.text = "Hue  " + signed(adjustment.hueShift.roundToInt()) + "\u00B0"
+            adjustmentLabel2.text = "Saturation  " + (adjustment.saturation * 100f).roundToInt() + "%"
+            adjustmentLabel3.text = "Brightness  " + signed((adjustment.brightness * 100f).roundToInt()) + "%"
+        } else {
+            adjustmentLabel1.text = "Cyan / Red  " + signed((adjustment.redCyan * 100f).roundToInt())
+            adjustmentLabel2.text = "Magenta / Green  " + signed((adjustment.greenMagenta * 100f).roundToInt())
+            adjustmentLabel3.text = "Yellow / Blue  " + signed((adjustment.blueYellow * 100f).roundToInt())
+        }
+    }
+
+    private fun signed(v: Int): String = if (v > 0) "+$v" else v.toString()
+
+    private fun updateAdjustmentPreview() {
+        adjustment.toParams(adjustmentParams)
+        canvasView.adjustmentPreview(adjustmentParams, adjustment.compare)
+    }
+
+    private fun applyAdjustment() {
+        canvasView.applyAdjustment()
+        finishAdjustment()
+    }
+
+    private fun cancelAdjustment() {
+        canvasView.cancelAdjustment()
+        finishAdjustment()
+    }
+
+    private fun finishAdjustment() {
+        adjustment.active = false
+        adjustmentBar.visibility = View.GONE
+        canvasView.inputLocked = false
+        fadeHud(1f, 200L)
+        updateSelectionBars()
     }
 
     // =====================================================================

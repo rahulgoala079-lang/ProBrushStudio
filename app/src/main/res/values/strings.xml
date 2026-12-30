@@ -60,6 +60,14 @@
     <string name="transform_cut">Cut</string>
     <string name="transform_apply">\u2713</string>
     <string name="transform_cancel">\u2715</string>
+    <string name="adjustment_hsb">Hue, Saturation, Brightness</string>
+    <string name="adjustment_color_balance">Color Balance</string>
+    <string name="adjustment_blur_soon">Gaussian Blur (coming soon)</string>
+    <string name="adjustment_bloom_soon">Bloom (coming soon)</string>
+    <string name="adjustment_eye">Before</string>
+    <string name="adjustment_reset">Reset</string>
+    <string name="adjustment_before">Showing original</string>
+    <string name="adjustment_after">Showing adjusted</string>
     <string name="layer_hint">Tap a layer to edit it. + adds a layer above the active one.</string>
     <string name="layer_thumbnail">Layer thumbnail</string>
     <string name="layer_visibility">Layer visibility</string>

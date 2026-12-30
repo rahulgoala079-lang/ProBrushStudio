@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="252dp"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_popover_menu"
+    android:orientation="vertical"
+    android:paddingTop="6dp"
+    android:paddingBottom="6dp">
+
+    <TextView
+        android:id="@+id/adjustHsb"
+        style="@style/PopoverRow"
+        android:text="@string/adjustment_hsb" />
+
+    <TextView
+        android:id="@+id/adjustColorBalance"
+        style="@style/PopoverRow"
+        android:text="@string/adjustment_color_balance" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="4dp"
+        android:layout_marginLeft="14dp"
+        android:layout_marginRight="14dp"
+        android:background="#22FFFFFF" />
+
+    <TextView
+        style="@style/PopoverRow"
+        android:alpha="0.38"
+        android:enabled="false"
+        android:text="@string/adjustment_blur_soon" />
+
+    <TextView
+        style="@style/PopoverRow"
+        android:alpha="0.38"
+        android:enabled="false"
+        android:text="@string/adjustment_bloom_soon" />
+
+</LinearLayout>
