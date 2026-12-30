@@ -1054,8 +1054,33 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Makes [preset] the active brush and syncs the sliders. */
+    // ---- Recent / pinned brushes (SharedPreferences) ---------------------------
+    private fun brushPrefs(): android.content.SharedPreferences =
+        getSharedPreferences("probrush_brushes", MODE_PRIVATE)
+
+    private fun recentBrushIds(): List<String> =
+        brushPrefs().getString("recent", "")!!.split(',').filter { it.isNotEmpty() }
+
+    private fun pinnedBrushIds(): Set<String> =
+        brushPrefs().getString("pinned", "")!!.split(',').filter { it.isNotEmpty() }.toSet()
+
+    private fun recordRecentBrush(id: String) {
+        val list = ArrayList(recentBrushIds())
+        list.remove(id)
+        list.add(0, id)
+        while (list.size > 10) list.removeAt(list.size - 1)
+        brushPrefs().edit().putString("recent", list.joinToString(",")).apply()
+    }
+
+    private fun togglePinnedBrush(id: String) {
+        val set = LinkedHashSet(pinnedBrushIds())
+        if (!set.remove(id)) set.add(id)
+        brushPrefs().edit().putString("pinned", set.joinToString(",")).apply()
+    }
+
     private fun applyPreset(preset: BrushPreset) {
         activePreset = preset
+        recordRecentBrush(preset.id)
         canvasView.applyBrushPreset(preset)
         sizeSlider.value = sizeValueFor(preset.size)
         opacitySlider.value = preset.opacity
@@ -1093,6 +1118,7 @@ class MainActivity : ComponentActivity() {
         val column = content.findViewById<LinearLayout>(R.id.brushCategoryColumn)
         val density0 = resources.displayMetrics.density
         val categoryIcons = intArrayOf(
+            R.drawable.ic_cat_recent,       // Recent
             R.drawable.ic_cat_sketch,       // Sketching
             R.drawable.ic_cat_ink,          // Inking
             R.drawable.ic_cat_paint,        // Painting
@@ -1109,9 +1135,20 @@ class MainActivity : ComponentActivity() {
             R.drawable.ic_cat_vintage,      // Vintage & Woodcut
             R.drawable.ic_cat_abstract,     // Abstract & FX
             R.drawable.ic_cat_portrait,     // Portrait, Hair & Fur
+            R.drawable.ic_cat_sketch,       // Pencils
+            R.drawable.ic_cat_ink,          // Pens
+            R.drawable.ic_cat_ink,          // Inks
+            R.drawable.ic_cat_calligraphy,  // Markers
+            R.drawable.ic_cat_paint,        // Pastels
+            R.drawable.ic_cat_paint,        // Oils
+            R.drawable.ic_cat_paint,        // Gouache
+            R.drawable.ic_cat_water,        // Watercolors
+            R.drawable.ic_cat_sketch,       // Charcoals
+            R.drawable.ic_cat_calligraphy,  // Lettering
             R.drawable.ic_cat_custom        // Imported / Custom
         )
-        val categories = BrushPresets.CATEGORIES + BrushPresets.CUSTOM
+        val categories = listOf(BrushPresets.RECENT) + BrushPresets.CATEGORIES +
+            BrushPresets.CUSTOM
         val tabs = ArrayList<TextView>()
         var selectedCategory = activePreset.category
         for (i in categories.indices) {
@@ -1140,6 +1177,25 @@ class MainActivity : ComponentActivity() {
                 adapter.setCustomBrushes(
             customBrushCreator.list() + customBrushCreator.assetPresets(brushAssetLoader)
         )
+        adapter.setRecent(recentBrushIds(), pinnedBrushIds())
+        adapter.onPinToggle = { preset ->
+            togglePinnedBrush(preset.id)
+            adapter.setRecent(recentBrushIds(), pinnedBrushIds())
+            Toast.makeText(
+                this,
+                if (pinnedBrushIds().contains(preset.id)) R.string.brush_pinned_toast
+                else R.string.brush_unpinned_toast,
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        val searchInput = content.findViewById<android.widget.EditText>(R.id.brushSearchInput)
+        searchInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: android.text.Editable?) {
+                adapter.setQuery(s?.toString() ?: "")
+            }
+        })
         adapter.setCategory(selectedCategory)
         content.findViewById<TextView>(R.id.brushAddButton).setOnClickListener {
             showCustomBrushCreator(adapter, list)
@@ -1152,6 +1208,25 @@ class MainActivity : ComponentActivity() {
         adapter.setCustomBrushes(
             customBrushCreator.list() + customBrushCreator.assetPresets(brushAssetLoader)
         )
+        adapter.setRecent(recentBrushIds(), pinnedBrushIds())
+        adapter.onPinToggle = { preset ->
+            togglePinnedBrush(preset.id)
+            adapter.setRecent(recentBrushIds(), pinnedBrushIds())
+            Toast.makeText(
+                this,
+                if (pinnedBrushIds().contains(preset.id)) R.string.brush_pinned_toast
+                else R.string.brush_unpinned_toast,
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        val searchInput = content.findViewById<android.widget.EditText>(R.id.brushSearchInput)
+        searchInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: android.text.Editable?) {
+                adapter.setQuery(s?.toString() ?: "")
+            }
+        })
         adapter.setCategory(selectedCategory)
         content.findViewById<TextView>(R.id.brushAddButton).setOnClickListener {
             showCustomBrushCreator(adapter, list)

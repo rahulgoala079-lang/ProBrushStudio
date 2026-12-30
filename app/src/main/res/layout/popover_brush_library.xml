@@ -66,6 +66,22 @@
                     android:textSize="16sp" />
             </LinearLayout>
 
+            <EditText
+                android:id="@+id/brushSearchInput"
+                android:layout_width="match_parent"
+                android:layout_height="34dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_search_bar"
+                android:hint="@string/brush_search_hint"
+                android:imeOptions="actionSearch"
+                android:inputType="text"
+                android:paddingLeft="12dp"
+                android:paddingRight="12dp"
+                android:singleLine="true"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_dim"
+                android:textSize="12sp" />
+
             <ListView
                 android:id="@+id/brushList"
                 android:layout_width="match_parent"

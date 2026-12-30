@@ -81,12 +81,25 @@ object BrushPresets {
     const val VINTAGE = "Vintage & Woodcut"
     const val ABSTRACT = "Abstract & FX"
     const val PORTRAIT = "Portrait, Hair & Fur"
+    const val RECENT = "Recent"
+    const val PENCILS = "Pencils"
+    const val PENS = "Pens"
+    const val INKS = "Inks"
+    const val MARKERS = "Markers"
+    const val PASTELS = "Pastels"
+    const val OILS = "Oils"
+    const val GOUACHE = "Gouache"
+    const val WATERCOLORS = "Watercolors"
+    const val CHARCOALS = "Charcoals"
+    const val LETTERING = "Lettering"
     const val CUSTOM = "Imported / Custom"
 
     val CATEGORIES: List<String> = listOf(
         SKETCHING, INKING, PAINTING, CALLIGRAPHY, AIRBRUSHING, LUMINANCE, MANGA,
         TEXTURES, ORGANICS, SPRAYPAINTS, RETRO, WATER,
-        INDUSTRIAL, VINTAGE, ABSTRACT, PORTRAIT
+        INDUSTRIAL, VINTAGE, ABSTRACT, PORTRAIT,
+        PENCILS, PENS, INKS, MARKERS, PASTELS, OILS, GOUACHE, WATERCOLORS,
+        CHARCOALS, LETTERING
     )
 
     private fun brush(
@@ -312,7 +325,7 @@ object BrushPresets {
             grain = 0f, streamline = 0.25f, taper = 0.05f,
             pressureSize = 0.10f, pressureOpacity = 0.10f
         )
-    ) + specialtyPresets() + specialtyPresets2()
+    ) + specialtyPresets() + specialtyPresets2() + classicPresets()
 
     // ---- 5 specialty categories: 30 new brushes (total 65+) ---------------------
     private fun specialtyPresets(): List<BrushPreset> = listOf(
@@ -635,6 +648,176 @@ object BrushPresets {
             scatter = 0.20f, rotationJitter = 0.5f, grain = 0.30f,
             streamline = 0.30f, taper = 0.05f, pressureSize = 0.30f, pressureOpacity = 0.45f
         )
+    )
+
+    // ---- Classic Procreate-inspired medium categories (39 presets) --------------
+    private fun classicPresets(): List<BrushPreset> = listOf(
+        // Pencils ---------------------------------------------------------------
+        brush("cl-6b", "6B Pencil", PENCILS, BrushTextureKind.PENCIL,
+            size = 22f, opacity = 0.90f, flow = 0.35f, spacing = 0.05f, hardness = 0.35f,
+            scatter = 0.25f, rotationJitter = 0.3f, grain = 0.90f, streamline = 0.10f,
+            taper = 0.60f, pressureSize = 0.55f, pressureOpacity = 0.85f),
+        brush("cl-hb", "HB Pencil", PENCILS, BrushTextureKind.PENCIL,
+            size = 14f, opacity = 0.80f, flow = 0.30f, spacing = 0.05f, hardness = 0.55f,
+            scatter = 0.15f, rotationJitter = 0.3f, grain = 0.75f, streamline = 0.15f,
+            taper = 0.70f, pressureSize = 0.55f, pressureOpacity = 0.80f),
+        brush("cl-peppermint", "Peppermint", PENCILS, BrushTextureKind.PENCIL,
+            size = 18f, opacity = 0.85f, flow = 0.40f, spacing = 0.06f, hardness = 0.45f,
+            scatter = 0.20f, rotationJitter = 0.5f, grain = 0.70f, streamline = 0.20f,
+            taper = 0.55f, pressureSize = 0.50f, pressureOpacity = 0.75f),
+        brush("cl-bruny", "Bruny", PENCILS, BrushTextureKind.CHARCOAL,
+            size = 26f, opacity = 0.85f, flow = 0.35f, spacing = 0.06f, hardness = 0.30f,
+            scatter = 0.30f, rotationJitter = 0.6f, grain = 0.90f, streamline = 0.10f,
+            taper = 0.50f, pressureSize = 0.50f, pressureOpacity = 0.80f),
+        brush("cl-derwent", "Derwent", PENCILS, BrushTextureKind.PENCIL,
+            size = 20f, opacity = 0.85f, flow = 0.32f, spacing = 0.05f, hardness = 0.50f,
+            scatter = 0.18f, rotationJitter = 0.3f, grain = 0.80f, streamline = 0.18f,
+            taper = 0.65f, pressureSize = 0.50f, pressureOpacity = 0.80f),
+        // Pens ------------------------------------------------------------------
+        brush("cl-technical", "Technical Pen", PENS, BrushTextureKind.INK,
+            size = 10f, opacity = 1f, flow = 1f, spacing = 0.04f, hardness = 1f,
+            grain = 0.02f, streamline = 0.60f, taper = 0.10f,
+            pressureSize = 0.25f, pressureOpacity = 0.20f),
+        brush("cl-studio-pen", "Studio Pen", PENS, BrushTextureKind.INK,
+            size = 12f, opacity = 1f, flow = 1f, spacing = 0.04f, hardness = 0.95f,
+            grain = 0.04f, streamline = 0.45f, taper = 0.45f,
+            pressureSize = 0.50f, pressureOpacity = 0.30f),
+        brush("cl-fine-liner", "Fine Liner", PENS, BrushTextureKind.INK,
+            size = 6f, opacity = 1f, flow = 1f, spacing = 0.03f, hardness = 1f,
+            grain = 0.02f, streamline = 0.55f, taper = 0.30f,
+            pressureSize = 0.30f, pressureOpacity = 0.20f),
+        brush("cl-jaegar", "Jaegar", PENS, BrushTextureKind.INK,
+            size = 16f, opacity = 1f, flow = 1f, spacing = 0.05f, hardness = 0.90f,
+            grain = 0.05f, streamline = 0.40f, taper = 0.55f,
+            pressureSize = 0.60f, pressureOpacity = 0.35f),
+        brush("cl-monoline", "Monoline", PENS, BrushTextureKind.INK,
+            size = 10f, opacity = 1f, flow = 1f, spacing = 0.04f, hardness = 1f,
+            grain = 0f, streamline = 0.50f, taper = 0f,
+            pressureSize = 0f, pressureOpacity = 0f),
+        // Inks ------------------------------------------------------------------
+        brush("cl-syrup", "Syrup", INKS, BrushTextureKind.INK,
+            size = 14f, opacity = 1f, flow = 1f, spacing = 0.04f, hardness = 0.95f,
+            grain = 0.05f, streamline = 0.50f, taper = 0.70f,
+            pressureSize = 0.70f, pressureOpacity = 0.30f),
+        brush("cl-dry-ink", "Dry Ink", INKS, BrushTextureKind.DRY_INK,
+            size = 18f, opacity = 0.95f, flow = 0.70f, spacing = 0.05f, hardness = 0.70f,
+            grain = 0.65f, streamline = 0.25f, taper = 0.40f,
+            pressureSize = 0.45f, pressureOpacity = 0.55f),
+        brush("cl-g-pen", "G-Pen", INKS, BrushTextureKind.INK,
+            size = 12f, opacity = 1f, flow = 1f, spacing = 0.04f, hardness = 0.95f,
+            grain = 0.04f, streamline = 0.75f, taper = 0.55f,
+            pressureSize = 0.60f, pressureOpacity = 0.30f),
+        brush("cl-maru-pen", "Maru-Pen", INKS, BrushTextureKind.INK,
+            size = 8f, opacity = 1f, flow = 1f, spacing = 0.03f, hardness = 1f,
+            grain = 0.02f, streamline = 0.55f, taper = 0.65f,
+            pressureSize = 0.55f, pressureOpacity = 0.30f),
+        brush("cl-tinderbox", "Tinderbox", INKS, BrushTextureKind.DRY_INK,
+            size = 22f, opacity = 0.95f, flow = 0.65f, spacing = 0.06f, hardness = 0.65f,
+            grain = 0.75f, streamline = 0.30f, taper = 0.50f,
+            pressureSize = 0.50f, pressureOpacity = 0.55f),
+        // Markers ---------------------------------------------------------------
+        brush("cl-chisel-marker", "Chisel Marker", MARKERS, BrushTextureKind.CHISEL,
+            size = 30f, opacity = 0.95f, flow = 0.85f, spacing = 0.05f, hardness = 0.85f,
+            angle = 0.5f, grain = 0.15f, streamline = 0.35f, taper = 0.05f,
+            pressureSize = 0.15f, pressureOpacity = 0.25f),
+        brush("cl-copic", "Copic Broad", MARKERS, BrushTextureKind.MARKER,
+            size = 36f, opacity = 0.90f, flow = 0.80f, spacing = 0.05f, hardness = 0.80f,
+            grain = 0.20f, streamline = 0.30f, taper = 0.10f,
+            pressureSize = 0.25f, pressureOpacity = 0.35f),
+        brush("cl-felt-tip", "Felt Tip", MARKERS, BrushTextureKind.MARKER,
+            size = 22f, opacity = 0.95f, flow = 0.85f, spacing = 0.04f, hardness = 0.90f,
+            grain = 0.10f, streamline = 0.35f, taper = 0.15f,
+            pressureSize = 0.30f, pressureOpacity = 0.30f),
+        // Pastels ---------------------------------------------------------------
+        brush("cl-soft-pastel", "Soft Pastel", PASTELS, BrushTextureKind.PASTEL,
+            size = 34f, opacity = 0.90f, flow = 0.45f, spacing = 0.06f, hardness = 0.30f,
+            scatter = 0.35f, rotationJitter = 0.8f, grain = 0.90f, streamline = 0.15f,
+            taper = 0.20f, pressureSize = 0.45f, pressureOpacity = 0.70f),
+        brush("cl-oil-pastel", "Oil Pastel", PASTELS, BrushTextureKind.PASTEL,
+            size = 40f, opacity = 0.95f, flow = 0.55f, spacing = 0.06f, hardness = 0.45f,
+            scatter = 0.25f, rotationJitter = 0.6f, grain = 0.80f, streamline = 0.20f,
+            taper = 0.15f, pressureSize = 0.45f, pressureOpacity = 0.60f),
+        brush("cl-chalk-dust", "Chalk Dust", PASTELS, BrushTextureKind.PASTEL,
+            size = 30f, opacity = 0.85f, flow = 0.40f, spacing = 0.05f, hardness = 0.25f,
+            scatter = 0.45f, rotationJitter = 1.0f, grain = 0.95f, streamline = 0.10f,
+            taper = 0.20f, pressureSize = 0.40f, pressureOpacity = 0.65f),
+        // Oils ------------------------------------------------------------------
+        brush("cl-round-oil", "Round Oil", OILS, BrushTextureKind.BRISTLE,
+            size = 34f, opacity = 0.95f, flow = 0.70f, spacing = 0.05f, hardness = 0.60f,
+            grain = 0.55f, streamline = 0.30f, taper = 0.20f,
+            pressureSize = 0.50f, pressureOpacity = 0.45f),
+        brush("cl-oil-bristle", "Oil Bristle", OILS, BrushTextureKind.BRISTLE,
+            size = 46f, opacity = 0.95f, flow = 0.65f, spacing = 0.06f, hardness = 0.50f,
+            grain = 0.70f, streamline = 0.25f, taper = 0.15f,
+            pressureSize = 0.45f, pressureOpacity = 0.50f),
+        brush("cl-impasto", "Impasto Palette", OILS, BrushTextureKind.GOUACHE,
+            size = 54f, opacity = 0.98f, flow = 0.75f, spacing = 0.05f, hardness = 0.70f,
+            grain = 0.65f, wetEdge = 0.35f, streamline = 0.30f, taper = 0.15f,
+            pressureSize = 0.45f, pressureOpacity = 0.45f),
+        brush("cl-kombu", "Kombu", OILS, BrushTextureKind.BRISTLE,
+            size = 40f, opacity = 0.92f, flow = 0.60f, spacing = 0.06f, hardness = 0.55f,
+            grain = 0.60f, streamline = 0.35f, taper = 0.30f,
+            pressureSize = 0.50f, pressureOpacity = 0.50f),
+        // Gouache ---------------------------------------------------------------
+        brush("cl-velvet-gouache", "Velvet Gouache", GOUACHE, BrushTextureKind.GOUACHE,
+            size = 44f, opacity = 0.98f, flow = 0.80f, spacing = 0.05f, hardness = 0.75f,
+            grain = 0.25f, streamline = 0.35f, taper = 0.20f,
+            pressureSize = 0.45f, pressureOpacity = 0.40f),
+        brush("cl-dry-gouache", "Dry Gouache", GOUACHE, BrushTextureKind.GOUACHE,
+            size = 38f, opacity = 0.95f, flow = 0.65f, spacing = 0.05f, hardness = 0.60f,
+            grain = 0.60f, streamline = 0.25f, taper = 0.20f,
+            pressureSize = 0.45f, pressureOpacity = 0.50f),
+        brush("cl-sanderling", "Sanderling", GOUACHE, BrushTextureKind.GOUACHE,
+            size = 36f, opacity = 0.95f, flow = 0.70f, spacing = 0.05f, hardness = 0.65f,
+            grain = 0.45f, streamline = 0.30f, taper = 0.25f,
+            pressureSize = 0.45f, pressureOpacity = 0.45f),
+        // Watercolors -----------------------------------------------------------
+        brush("cl-watercolor-wash", "Watercolor Wash", WATERCOLORS, BrushTextureKind.WATERCOLOR,
+            size = 60f, opacity = 0.70f, flow = 0.40f, spacing = 0.06f, hardness = 0.20f,
+            grain = 0.55f, wetEdge = 0.55f, streamline = 0.35f, taper = 0.15f,
+            pressureSize = 0.45f, pressureOpacity = 0.60f),
+        brush("cl-wet-bleed", "Wet Bleed", WATERCOLORS, BrushTextureKind.WATERCOLOR,
+            size = 54f, opacity = 0.75f, flow = 0.45f, spacing = 0.06f, hardness = 0.25f,
+            grain = 0.65f, wetEdge = 0.75f, streamline = 0.25f, taper = 0.15f,
+            pressureSize = 0.45f, pressureOpacity = 0.60f),
+        brush("cl-scallop", "Scallop", WATERCOLORS, BrushTextureKind.WATERCOLOR,
+            size = 48f, opacity = 0.80f, flow = 0.50f, spacing = 0.07f, hardness = 0.30f,
+            grain = 0.45f, wetEdge = 0.40f, streamline = 0.40f, taper = 0.25f,
+            pressureSize = 0.50f, pressureOpacity = 0.55f),
+        brush("cl-mintbush", "Mintbush", WATERCOLORS, BrushTextureKind.WATERCOLOR,
+            size = 66f, opacity = 0.65f, flow = 0.35f, spacing = 0.08f, hardness = 0.20f,
+            grain = 0.70f, wetEdge = 0.60f, streamline = 0.30f, taper = 0.20f,
+            pressureSize = 0.45f, pressureOpacity = 0.60f),
+        // Charcoals -------------------------------------------------------------
+        brush("cl-willow-charcoal", "Willow Charcoal", CHARCOALS, BrushTextureKind.CHARCOAL,
+            size = 34f, opacity = 0.85f, flow = 0.40f, spacing = 0.06f, hardness = 0.25f,
+            scatter = 0.35f, rotationJitter = 0.9f, grain = 0.95f, streamline = 0.12f,
+            taper = 0.35f, pressureSize = 0.50f, pressureOpacity = 0.70f),
+        brush("cl-compressed-charcoal", "Compressed Charcoal", CHARCOALS, BrushTextureKind.CHARCOAL,
+            size = 40f, opacity = 0.95f, flow = 0.55f, spacing = 0.06f, hardness = 0.35f,
+            scatter = 0.30f, rotationJitter = 0.8f, grain = 0.85f, streamline = 0.15f,
+            taper = 0.30f, pressureSize = 0.45f, pressureOpacity = 0.65f),
+        brush("cl-trevallyn", "Trevallyn", CHARCOALS, BrushTextureKind.CHARCOAL,
+            size = 30f, opacity = 0.90f, flow = 0.45f, spacing = 0.06f, hardness = 0.30f,
+            scatter = 0.40f, rotationJitter = 1.0f, grain = 0.90f, streamline = 0.10f,
+            taper = 0.40f, pressureSize = 0.50f, pressureOpacity = 0.70f),
+        // Lettering -------------------------------------------------------------
+        brush("cl-brush-pen", "Brush Pen", LETTERING, BrushTextureKind.INK,
+            size = 26f, opacity = 1f, flow = 1f, spacing = 0.04f, hardness = 0.90f,
+            grain = 0.08f, streamline = 0.60f, taper = 0.70f,
+            pressureSize = 0.70f, pressureOpacity = 0.35f),
+        brush("cl-script", "Script", LETTERING, BrushTextureKind.SCRIPT,
+            size = 20f, opacity = 1f, flow = 0.95f, spacing = 0.04f, hardness = 0.85f,
+            grain = 0.10f, streamline = 0.55f, taper = 0.80f,
+            pressureSize = 0.65f, pressureOpacity = 0.40f),
+        brush("cl-calligraphy-nib", "Calligraphy Nib", LETTERING, BrushTextureKind.CHISEL,
+            size = 28f, opacity = 1f, flow = 0.95f, spacing = 0.04f, hardness = 0.95f,
+            angle = 0.6f, grain = 0.05f, streamline = 0.50f, taper = 0.40f,
+            pressureSize = 0.55f, pressureOpacity = 0.30f),
+        brush("cl-swift", "Swift", LETTERING, BrushTextureKind.MARKER,
+            size = 18f, opacity = 1f, flow = 0.95f, spacing = 0.04f, hardness = 0.90f,
+            grain = 0.05f, streamline = 0.65f, taper = 0.55f,
+            pressureSize = 0.50f, pressureOpacity = 0.35f)
     )
 
     /** Bundled screentone pattern assets for the Manga brushes. */

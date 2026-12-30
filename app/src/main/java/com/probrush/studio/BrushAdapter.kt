@@ -17,12 +17,48 @@ class BrushAdapter(private val context: Context) : BaseAdapter() {
     private var activeId: String = BrushPresets.DEFAULT.id
     private var currentCategory: String = BrushPresets.SKETCHING
     private var customBrushes: List<BrushPreset> = emptyList()
+    private var query: String = ""
+    private var recentIds: List<String> = emptyList()
+    private var pinnedIds: Set<String> = emptySet()
 
-    /** Filters the list to one of the six Procreate categories or Imported / Custom. */
+    /** Long-press on a brush row toggles its pin. */
+    var onPinToggle: ((BrushPreset) -> Unit)? = null
+
+    /** Live search across every category. */
+    fun setQuery(q: String) {
+        query = q.trim()
+        refresh()
+    }
+
+    /** Recently used + pinned brush ids shown in the Recent category. */
+    fun setRecent(recent: List<String>, pinned: Set<String>) {
+        recentIds = recent
+        pinnedIds = pinned
+        refresh()
+    }
+
+    /** Filters the list to one of the Procreate categories, Recent or Custom. */
     fun setCategory(category: String) {
         currentCategory = category
-        items = if (category == BrushPresets.CUSTOM) customBrushes
-        else BrushPresets.byCategory(category)
+        refresh()
+    }
+
+    private fun refresh() {
+        items = when {
+            query.isNotEmpty() -> {
+                val q = query.lowercase()
+                BrushPresets.ALL.filter {
+                    it.name.lowercase().contains(q) || it.category.lowercase().contains(q)
+                }
+            }
+            currentCategory == BrushPresets.RECENT -> {
+                val map = BrushPresets.ALL.associateBy { it.id }
+                val ordered = pinnedIds.toList() + recentIds
+                ordered.mapNotNull { map[it] }.distinctBy { it.id }
+            }
+            currentCategory == BrushPresets.CUSTOM -> customBrushes
+            else -> BrushPresets.byCategory(currentCategory)
+        }
         notifyDataSetChanged()
     }
 
@@ -63,7 +99,18 @@ class BrushAdapter(private val context: Context) : BaseAdapter() {
         category.text = preset.category
         view.isActivated = preset.id == activeId
 
+        val pin = view.findViewById<TextView>(R.id.brushPin)
+        if (pin != null) {
+            val pinned = pinnedIds.contains(preset.id)
+            pin.alpha = if (pinned) 1f else 0.25f
+            pin.setTextColor(if (pinned) 0xFF0A84FF.toInt() else 0xFF8E8E93.toInt())
+        }
+
         view.setOnClickListener { onPresetClick?.invoke(preset) }
+        view.setOnLongClickListener {
+            onPinToggle?.invoke(preset)
+            true
+        }
         return view
     }
 }

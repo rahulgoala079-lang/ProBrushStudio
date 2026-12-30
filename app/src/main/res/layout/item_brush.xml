@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/bg_layer_row"
+    android:background="@drawable/bg_brush_card"
     android:gravity="center_vertical"
     android:orientation="horizontal"
     android:paddingLeft="6dp"
@@ -41,5 +41,14 @@
             android:textColor="@color/text_dim"
             android:textSize="10sp" />
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/brushPin"
+        android:layout_width="26dp"
+        android:layout_height="26dp"
+        android:gravity="center"
+        android:text="@string/brush_pin_glyph"
+        android:textColor="@color/text_dim"
+        android:textSize="12sp" />
 
 </LinearLayout>
