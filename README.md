@@ -148,13 +148,21 @@ a scrollable strip of 44dp frame thumbnails (blue `#0A84FF` border on the active
 long-press for **Duplicate Frame / Hold Duration (1–10) / Delete Frame**, and **+ Frame**
 to add a blank frame after the current one.
 
-While paused the compositor draws **onion skins**: up to 3 previous frames tinted
-`#FF453A` and 3 next frames tinted `#30D158` at 35% / 20% / 10% alpha (scaled by the
-Onion Skin Opacity setting), with the active frame at full colour on top. Settings holds
-**FPS (1–30, default 12)**, **Onion Skin Frames (0–3)**, **Onion Skin Opacity**,
+Tapping the active frame (or long-pressing any frame) opens the **Frame Options**
+popover: **Hold Duration (1–24)** slider, **Static Background** / **Static Foreground**
+pins, **Duplicate Frame**, **Clear Frame** and **Delete Frame**. Frames with a hold
+greater than 1 show a `×N` badge, and dragging a finger across the strip scrubs the
+frames live.
+
+While paused the compositor draws **onion skins**: up to 4 previous frames tinted
+`#FF453A` and 4 next frames tinted `#30D158` at 35% / 22% / 13% / 8% alpha (scaled by
+the Onion Skin Opacity setting), with the active frame and the pinned static
+background / foreground at full colour. Settings holds **FPS (1–60, default 12)**,
+**Onion Skin Frames (0–4)**, **Onion Skin Opacity**, **Blend Primary Frame**,
 **Playback Mode** (Loop / Ping-Pong / One Shot) and **Export Animation (MP4)** — each
-frame is rendered over the background at 1080×1080, streamed into MediaCodec and muxed
-to `Movies/ProBrushStudio`, with a Share dialog at the end.
+frame is composited (pinned background + frame + pinned foreground) over the background
+at 1080×1080, streamed into MediaCodec and muxed to `Movies/ProBrushStudio`, with a
+Share dialog at the end.
 
 ## Step 11: ColorDrop, text tool, first-launch canvas
 
