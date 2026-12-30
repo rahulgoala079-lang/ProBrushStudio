@@ -497,6 +497,13 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         onEyedropperMove?.invoke(screenX, screenY)
     }
 
+    /** Copies a Brush Library preset into the live brush and refreshes its stamp texture. */
+    fun applyBrushPreset(preset: BrushPreset) {
+        brush.applyPreset(preset)
+        queueEvent { renderer.onBrushChanged() }
+        requestRender()
+    }
+
     /** Asks the renderer for a full-resolution copy of the composite (PNG export). */
     fun requestExport() {
         queueEvent { renderer.exportBitmap() }

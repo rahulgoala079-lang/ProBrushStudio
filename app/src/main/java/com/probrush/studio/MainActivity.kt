@@ -70,6 +70,9 @@ class MainActivity : Activity() {
     private lateinit var layerAdapter: LayerAdapter
 
     private var colorPopup: PopupWindow? = null
+    private var brushPopup: PopupWindow? = null
+    private var brushAdapter: BrushAdapter? = null
+    private var activePreset: BrushPreset = BrushPresets.ALL[0]
     private var hudHidden = false
     private var lastPickedColor = Color.BLACK
 
@@ -116,6 +119,7 @@ class MainActivity : Activity() {
         wireToolbar()
         wireSidebar()
         wireHud()
+        applyPreset(activePreset)
         setHistoryState(false, false)
     }
 
@@ -128,6 +132,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         colorPopup?.dismiss()
+        brushPopup?.dismiss()
         canvasView.onPause()
     }
 
@@ -179,7 +184,7 @@ class MainActivity : Activity() {
 
         brushLibraryButton.setOnClickListener { view ->
             tick(view)
-            showInfoDialog(R.string.brush_library_title, R.string.brush_library_text)
+            showBrushLibraryPopover()
         }
 
         smudgeButton.setOnClickListener { view ->
@@ -300,6 +305,117 @@ class MainActivity : Activity() {
     /** Exponential mapping: 0..1 -> 4..240 canvas pixels. */
     private fun sizeForValue(value: Float): Float {
         return (4.0 * Math.pow(60.0, value.coerceIn(0f, 1f).toDouble())).toFloat()
+    }
+
+    // =====================================================================
+    // Brush Library popover
+    // =====================================================================
+
+    /** Inverse of [sizeForValue]: canvas pixels -> slider 0..1. */
+    private fun sizeValueFor(size: Float): Float {
+        val v = Math.log((size / 4.0).coerceAtLeast(1.0)) / Math.log(60.0)
+        return v.toFloat().coerceIn(0f, 1f)
+    }
+
+    /** Makes [preset] the active brush and syncs the sliders. */
+    private fun applyPreset(preset: BrushPreset) {
+        activePreset = preset
+        canvasView.applyBrushPreset(preset)
+        sizeSlider.value = sizeValueFor(preset.size)
+        opacitySlider.value = preset.opacity
+        brushAdapter?.setActive(preset.id)
+    }
+
+    private fun showBrushLibraryPopover() {
+        brushPopup?.dismiss()
+
+        val content = layoutInflater.inflate(R.layout.popover_brush_library, null)
+        val list = content.findViewById<ListView>(R.id.brushList)
+        val streamlineSeek = content.findViewById<SeekBar>(R.id.streamlineSeek)
+        val spacingSeek = content.findViewById<SeekBar>(R.id.spacingSeek)
+        val taperSeek = content.findViewById<SeekBar>(R.id.taperSeek)
+        val streamlineLabel = content.findViewById<TextView>(R.id.streamlineLabel)
+        val spacingLabel = content.findViewById<TextView>(R.id.spacingLabel)
+        val taperLabel = content.findViewById<TextView>(R.id.taperLabel)
+        val resetButton = content.findViewById<TextView>(R.id.resetBrushButton)
+
+        val adapter = BrushAdapter(this)
+        adapter.setActive(activePreset.id)
+        list.adapter = adapter
+        brushAdapter = adapter
+
+        fun syncSliders() {
+            val brush = canvasView.brush
+            streamlineSeek.progress = (brush.streamline * 100f).roundToInt().coerceIn(0, 100)
+            spacingSeek.progress = ((brush.spacing * 100f).roundToInt() - 1).coerceIn(0, 49)
+            taperSeek.progress = (brush.taper * 100f).roundToInt().coerceIn(0, 100)
+            streamlineLabel.text = getString(R.string.brush_streamline) + "  " +
+                (brush.streamline * 100f).roundToInt() + "%"
+            spacingLabel.text = getString(R.string.brush_spacing) + "  " +
+                (brush.spacing * 100f).roundToInt() + "%"
+            taperLabel.text = getString(R.string.brush_taper) + "  " +
+                (brush.taper * 100f).roundToInt() + "%"
+        }
+
+        syncSliders()
+
+        adapter.onPresetClick = { preset ->
+            applyPreset(preset)
+            syncSliders()
+        }
+
+        streamlineSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                canvasView.brush.streamline = progress / 100f
+                streamlineLabel.text = getString(R.string.brush_streamline) + "  " + progress + "%"
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+
+        spacingSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val percent = progress + 1
+                canvasView.brush.spacing = percent / 100f
+                spacingLabel.text = getString(R.string.brush_spacing) + "  " + percent + "%"
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+
+        taperSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                canvasView.brush.taper = progress / 100f
+                taperLabel.text = getString(R.string.brush_taper) + "  " + progress + "%"
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+
+        resetButton.setOnClickListener {
+            applyPreset(activePreset)
+            syncSliders()
+        }
+
+        val density = resources.displayMetrics.density
+        val popupWidth = (300f * density).toInt()
+        val popup = PopupWindow(content, popupWidth, ViewGroup.LayoutParams.WRAP_CONTENT, true)
+        popup.isOutsideTouchable = true
+        popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        popup.elevation = 14f * density
+        popup.showAsDropDown(
+            brushLibraryButton,
+            brushLibraryButton.width - popupWidth + (6f * density).toInt(),
+            (6f * density).toInt()
+        )
+        popup.setOnDismissListener {
+            brushAdapter = null
+            brushPopup = null
+        }
+        brushPopup = popup
     }
 
     // =====================================================================

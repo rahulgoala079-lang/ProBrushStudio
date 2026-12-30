@@ -30,14 +30,38 @@ class BrushSettings {
     /** Distance between dabs as a fraction of the brush diameter. */
     @Volatile var spacing: Float = 0.09f
 
-    /** Random position offset of a dab, as a fraction of its radius. */
-    @Volatile var jitter: Float = 0.12f
+    /** Random position offset of a dab (scatter), as a fraction of its radius. */
+    @Volatile var scatter: Float = 0.12f
 
     /** Random dab rotation, 0..1 (1 = fully random). */
     @Volatile var rotationJitter: Float = 1f
 
+    /** Fixed rotation of the stamp in radians (chisel angle). */
+    @Volatile var angle: Float = 0f
+
     /** Strength of the procedural grain, 0..1. */
     @Volatile var grain: Float = 0.35f
+
+    /** Watercolour wet-edge darkening, 0..1. */
+    @Volatile var wetEdge: Float = 0f
+
+    /** Stroke stabilizer strength, 0 = raw input, 1 = ultra smooth. */
+    @Volatile var streamline: Float = 0.15f
+
+    /** Start / end taper amount, 0..1. */
+    @Volatile var taper: Float = 0.5f
+
+    /** How strongly pressure shrinks the dab radius, 0..1. */
+    @Volatile var pressureSize: Float = 0.45f
+
+    /** How strongly pressure fades the dab alpha, 0..1. */
+    @Volatile var pressureOpacity: Float = 0.65f
+
+    /** Procedural stamp texture ([BrushTextureKind]). */
+    @Volatile var textureKind: Int = BrushTextureKind.AIRBRUSH
+
+    /** Stamp edge hardness used when the texture is generated, 0..1. */
+    @Volatile var hardness: Float = 0.4f
 
     /** Whether the pressure (stylus or velocity) modulates size and alpha. */
     @Volatile var pressureEnabled: Boolean = true
@@ -47,15 +71,41 @@ class BrushSettings {
 
     /** ARGB colour of the brush. */
     @Volatile var color: Int = Color.BLACK
+
+    /** Copies every brush parameter of [preset] into this settings object. */
+    fun applyPreset(preset: BrushPreset) {
+        size = preset.size
+        opacity = preset.opacity
+        flow = preset.flow
+        spacing = preset.spacing
+        scatter = preset.scatter
+        rotationJitter = preset.rotationJitter
+        angle = preset.angle
+        grain = preset.grain
+        wetEdge = preset.wetEdge
+        streamline = preset.streamline
+        taper = preset.taper
+        pressureSize = preset.pressureSize
+        pressureOpacity = preset.pressureOpacity
+        textureKind = preset.textureKind
+        hardness = preset.hardness
+    }
 }
 
 /**
  * Turns a stream of touch samples into evenly spaced brush dabs.
  *
- * The path between samples is a uniform Catmull-Rom spline: when a new point arrives
- * the segment between the two previous points is sampled (its two outer neighbours
- * are the spline's control points), and dabs are dropped whenever the distance walked
- * since the previous dab reaches `spacing * brushSize`.
+ *  - **Streamline stabilizer**: every incoming sample is pulled through an EMA
+ *    ("string pull") whose strength is [BrushSettings.streamline]: 0 is raw input,
+ *    1 is a very smooth calligraphy line (alpha = 1 - 0.92 * streamline). When the
+ *    stroke ends the stabilizer is run forward a few steps so the line reaches the
+ *    last real sample.
+ *  - **Catmull-Rom spline**: the segment between two smoothed points is sampled with
+ *    its two outer neighbours as control points.
+ *  - **Spacing walker**: dabs are dropped every `spacing * brushSize` pixels of path
+ *    length, carrying the leftover distance across segments.
+ *  - **Taper**: the first dabs ramp from 0.15x to full size, and on finger lift a
+ *    short flick of shrinking dabs tapers the end.
  *
  * Output is the flat instance array consumed by the instanced brush shader:
  * `[x, y, radius, rotation, alpha, seed, 0, 0]` — 8 floats per dab.
@@ -67,6 +117,7 @@ class StrokeInterpolator(private val settings: BrushSettings) {
         const val STRIDE = 8
         private const val TWO_PI = 6.2831855f
         private const val MIN_SPACING_PX = 0.5f
+        private const val TAPER_START = 0.15f
     }
 
     /** Called with a ready-to-upload batch of dab instances; the array is reused after the call. */
@@ -79,6 +130,23 @@ class StrokeInterpolator(private val settings: BrushSettings) {
     /** Distance already travelled toward the next dab. */
     private var residual = 0f
 
+    /** Total path length walked so far (drives the start taper). */
+    private var walked = 0f
+
+    // ---- streamline stabilizer --------------------------------------------------
+    private var smoothX = 0f
+    private var smoothY = 0f
+    private var rawX = 0f
+    private var rawY = 0f
+    private var rawPressure = 0.5f
+
+    // ---- tail state (drives the end taper) ---------------------------------------
+    private var lastX = 0f
+    private var lastY = 0f
+    private var lastPressure = 0.5f
+    private var dirX = 0f
+    private var dirY = 0f
+
     private val random = Random(System.nanoTime())
 
     private var batch = FloatArray(STRIDE * 256)
@@ -90,17 +158,99 @@ class StrokeInterpolator(private val settings: BrushSettings) {
         pts.add(StrokePoint(x, y, pressure))
         active = true
         residual = 0f
+        walked = 0f
         batchCount = 0
+
+        smoothX = x
+        smoothY = y
+        rawX = x
+        rawY = y
+        rawPressure = pressure
+
+        lastX = x
+        lastY = y
+        lastPressure = pressure
+        dirX = 0f
+        dirY = 0f
+
         writeDab(x, y, pressure)
         flush()
     }
 
-    /** Adds an input sample and emits the dabs of the spline segment it completes. */
+    /** Adds an input sample (stabilized) and emits the dabs of the completed spline segment. */
     fun addPoint(x: Float, y: Float, pressure: Float) {
         if (!active) {
             begin(x, y, pressure)
             return
         }
+        rawX = x
+        rawY = y
+        rawPressure = pressure
+
+        // EMA string-pull stabilizer.
+        val streamline = settings.streamline.coerceIn(0f, 1f)
+        val alpha = 1f - streamline * 0.92f
+        smoothX += (x - smoothX) * alpha
+        smoothY += (y - smoothY) * alpha
+
+        pushPoint(smoothX, smoothY, pressure)
+    }
+
+    /** Flushes the tail, tapers the end and closes the stroke. */
+    fun end() {
+        if (!active) return
+
+        // Let the stabilizer catch up with the last real sample.
+        val streamline = settings.streamline.coerceIn(0f, 1f)
+        if (streamline > 0.01f) {
+            val alpha = 1f - streamline * 0.92f
+            for (i in 0 until 6) {
+                smoothX += (rawX - smoothX) * alpha
+                smoothY += (rawY - smoothY) * alpha
+                pushPoint(smoothX, smoothY, rawPressure)
+            }
+        }
+
+        val n = pts.size
+        if (n >= 2) {
+            val p1 = pts[n - 2]
+            val p2 = pts[n - 1]
+            val p0 = if (n >= 3) pts[n - 3] else p1
+            emitCatmull(p0, p1, p2, p2)
+        }
+
+        // End taper: a short flick of shrinking dabs in the direction of travel.
+        val taper = settings.taper.coerceIn(0f, 1f)
+        if (taper > 0.01f && (dirX != 0f || dirY != 0f)) {
+            val length = settings.size * 1.5f * taper
+            val steps = 5
+            for (i in 1..steps) {
+                val t = i.toFloat() / steps
+                val scale = TAPER_START + (1f - TAPER_START) * (1f - t)
+                writeDab(
+                    lastX + dirX * length * t,
+                    lastY + dirY * length * t,
+                    lastPressure,
+                    scale
+                )
+            }
+        }
+
+        flush()
+        active = false
+        pts.clear()
+    }
+
+    /** Drops the stroke without emitting the tail. */
+    fun cancel() {
+        active = false
+        pts.clear()
+        batchCount = 0
+    }
+
+    // ---------------------------------------------------------------- spline
+
+    private fun pushPoint(x: Float, y: Float, pressure: Float) {
         val last = pts[pts.size - 1]
         if (hypot(x - last.x, y - last.y) < 0.05f) return
 
@@ -117,30 +267,6 @@ class StrokeInterpolator(private val settings: BrushSettings) {
         }
         flush()
     }
-
-    /** Flushes the tail segment (control points duplicated) and ends the stroke. */
-    fun end() {
-        if (!active) return
-        val n = pts.size
-        if (n >= 2) {
-            val p1 = pts[n - 2]
-            val p2 = pts[n - 1]
-            val p0 = if (n >= 3) pts[n - 3] else p1
-            emitCatmull(p0, p1, p2, p2)
-        }
-        flush()
-        active = false
-        pts.clear()
-    }
-
-    /** Drops the stroke without emitting the tail. */
-    fun cancel() {
-        active = false
-        pts.clear()
-        batchCount = 0
-    }
-
-    // ---------------------------------------------------------------- spline
 
     /** Samples the Catmull-Rom segment p1 -> p2 and walks dabs along it. */
     private fun emitCatmull(p0: StrokePoint, p1: StrokePoint, p2: StrokePoint, p3: StrokePoint) {
@@ -190,33 +316,64 @@ class StrokeInterpolator(private val settings: BrushSettings) {
         var pos = 0f
         var remaining = dist
 
+        val segX = x1 - x0
+        val segY = y1 - y0
+
         while (residual + remaining >= spacingPx) {
             val need = spacingPx - residual
             pos += need
             remaining -= need
+            walked += need
+
             val t = pos / dist
-            writeDab(
-                x0 + (x1 - x0) * t,
-                y0 + (y1 - y0) * t,
-                p0 + (p1 - p0) * t
-            )
+            lastX = x0 + segX * t
+            lastY = y0 + segY * t
+            lastPressure = p0 + (p1 - p0) * t
+            if (dist > 0.0001f) {
+                dirX = segX / dist
+                dirY = segY / dist
+            }
+
+            writeDab(lastX, lastY, lastPressure)
             residual = 0f
         }
         residual += remaining
+        walked += remaining
     }
 
     // ---------------------------------------------------------------- dabs
 
-    /** Appends one dab instance (jitter, rotation, pressure-scaled radius and alpha). */
-    private fun writeDab(x: Float, y: Float, pressure: Float) {
+    /**
+     * Appends one dab instance. [sizeScale] < 0 means "use the start taper ramp",
+     * a value >= 0 overrides the taper (used by the end flick).
+     */
+    private fun writeDab(x: Float, y: Float, pressure: Float, sizeScale: Float = -1f) {
         val p = if (settings.pressureEnabled) pressure.coerceIn(0.05f, 1f) else 1f
-        val radius = 0.5f * settings.size * (0.55f + 0.45f * p)
+        val size = settings.size
 
-        val jr = radius * settings.jitter
+        var scale = sizeScale
+        if (scale < 0f) {
+            scale = 1f
+            val taper = settings.taper.coerceIn(0f, 1f)
+            if (taper > 0.001f) {
+                val startLen = (size * 1.8f * taper).coerceAtLeast(1f)
+                val t = (walked / startLen).coerceIn(0f, 1f)
+                scale = TAPER_START + (1f - TAPER_START) * t
+            }
+        }
+
+        val pressureScale = 1f - settings.pressureSize.coerceIn(0f, 1f) * (1f - p)
+        val radius = 0.5f * size * scale * pressureScale
+        val alpha = (settings.opacity * settings.flow *
+            (1f - settings.pressureOpacity.coerceIn(0f, 1f) * (1f - p))).coerceIn(0f, 1f)
+
+        // Scatter: random offset of the dab.
+        val jr = radius * settings.scatter.coerceIn(0f, 1f)
         val jx = x + (random.nextFloat() * 2f - 1f) * jr
         val jy = y + (random.nextFloat() * 2f - 1f) * jr
-        val rot = random.nextFloat() * TWO_PI * settings.rotationJitter
-        val alpha = (settings.opacity * settings.flow * (0.35f + 0.65f * p)).coerceIn(0f, 1f)
+
+        // Brush angle plus random rotation.
+        val rot = settings.angle + random.nextFloat() * TWO_PI * settings.rotationJitter
         val seed = random.nextFloat()
 
         if ((batchCount + 1) * STRIDE > batch.size) {

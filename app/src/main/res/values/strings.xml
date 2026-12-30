@@ -31,8 +31,11 @@
     <string name="adjustments_placeholder">Adjustments — Hue / Saturation / Blur coming soon.</string>
     <string name="selection_placeholder">Selection — freehand, rectangle and ellipse are coming soon.</string>
     <string name="smudge_placeholder">Smudge — coming soon.</string>
-    <string name="brush_library_title">Brush library</string>
-    <string name="brush_library_text">Pro Brush · soft airbrush with grain\nSize, opacity and flow are live in the left capsule.</string>
+    <string name="brush_library_title">BRUSH LIBRARY</string>
+    <string name="brush_streamline">STREAMLINE</string>
+    <string name="brush_spacing">SPACING</string>
+    <string name="brush_taper">TAPER</string>
+    <string name="brush_reset">Reset Brush</string>
     <string name="export_done">Saved to %1$s</string>
     <string name="export_failed">Export failed: %1$s</string>
 

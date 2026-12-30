@@ -92,6 +92,7 @@ in float vSeed;
 uniform sampler2D uBrushTex;
 uniform vec3 uColor;
 uniform float uGrain;
+uniform float uWetEdge;
 
 out vec4 fragColor;
 
@@ -101,6 +102,14 @@ void main() {
     vec2 guv = fract(uv + vec2(vSeed * 0.731, vSeed * 0.317));
     float grain = texture(uBrushTex, guv).g;
     float mask = falloff * mix(1.0, 0.55 + 0.9 * grain, uGrain);
+
+    // Watercolour wet edge: pigment collects along the rim of every dab.
+    if (uWetEdge > 0.001) {
+        float r = length(vLocal);
+        float rim = smoothstep(0.55, 0.92, r) * (1.0 - smoothstep(0.92, 1.0, r));
+        mask *= 1.0 + uWetEdge * rim * 1.3;
+    }
+
     float a = clamp(mask * vAlpha, 0.0, 1.0);
     fragColor = vec4(uColor * a, a);
 }
@@ -154,35 +163,6 @@ void main() {
     float dist = length(d);
     float a = (1.0 - smoothstep(0.0, uMargin, dist)) * 0.5;
     fragColor = vec4(0.0, 0.0, 0.0, a);
-}
-"""
-
-        // ---- procedural brush texture generator ------------------------------
-        private const val BRUSH_TEX_FRAGMENT_SHADER = """#version 300 es
-precision mediump float;
-in vec2 vUv;
-out vec4 fragColor;
-
-float hash21(vec2 p) {
-    p = fract(p * vec2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
-}
-
-void main() {
-    vec2 p = vUv * 2.0 - 1.0;
-    float r = length(p);
-
-    // Soft airbrush: full core that fades out smoothly to a clean zero at the rim.
-    float fall = clamp(1.0 - r, 0.0, 1.0);
-    fall = pow(fall, 1.8) * (1.0 - smoothstep(0.86, 1.0, r));
-
-    // Subtle grain: two octaves of per-texel white noise.
-    float g1 = hash21(floor(vUv * 256.0));
-    float g2 = hash21(floor(vUv * 64.0) + 17.0);
-    float grain = mix(g1, g2, 0.45);
-
-    fragColor = vec4(fall, grain, 0.0, 1.0);
 }
 """
 
@@ -280,13 +260,13 @@ void main() {
     private var brushProgram = 0
     private var quadProgram = 0
     private var checkerProgram = 0
-    private var brushTexProgram = 0
     private var shadowProgram = 0
     private var blendProgram = 0
 
     private var uBrushViewProj = -1
     private var uBrushColor = -1
     private var uBrushGrain = -1
+    private var uBrushWetEdge = -1
     private var uBrushSampler = -1
 
     private var uQuadMatrix = -1
@@ -302,9 +282,6 @@ void main() {
     private var uShadowCanvas = -1
     private var uShadowMargin = -1
 
-    private var uGenMatrix = -1
-    private var uGenSize = -1
-
     private var uBlendMatrix = -1
     private var uBlendSize = -1
     private var uBlendSrc = -1
@@ -319,6 +296,11 @@ void main() {
     private var instanceVbo = 0    // dab instances
 
     private var brushTex = 0
+
+    /** Procedural stamp generator (BrushTextureGenerator.kt). */
+    private val textureGenerator = BrushTextureGenerator()
+    private var appliedTextureKind = -1
+    private var appliedHardness = -1f
 
     private var strokeEraser = false
     private var strokeAlphaLock = false
@@ -385,7 +367,7 @@ void main() {
 
         buildPrograms()
         buildBuffers()
-        generateBrushTexture()
+        createBrushTexture()
         createCompositeTargets()
         createThumbnailTarget()
 
@@ -411,6 +393,7 @@ void main() {
 
     override fun onDrawFrame(gl: GL10?) {
         if (compFboA == 0) return
+        ensureBrushTexture()
         drawPendingDabs()
         if (compositeDirty) {
             compositeLayers()
@@ -422,6 +405,11 @@ void main() {
     // =====================================================================
     // Stroke commands (GL thread)
     // =====================================================================
+
+    /** Called after the brush preset changed: the stamp texture is regenerated on the next frame. */
+    fun onBrushChanged() {
+        ensureBrushTexture()
+    }
 
     /** Starts a stroke: flush what is queued, snapshot the layer for undo, latch the brush state. */
     fun beginStroke() {
@@ -709,13 +697,12 @@ void main() {
         }
         layers.release()
 
-        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, brushTexProgram, blendProgram, shadowProgram)) {
+        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, blendProgram, shadowProgram)) {
             if (p != 0) GLES30.glDeleteProgram(p)
         }
         brushProgram = 0
         quadProgram = 0
         checkerProgram = 0
-        brushTexProgram = 0
         blendProgram = 0
         shadowProgram = 0
 
@@ -732,6 +719,9 @@ void main() {
             if (t != 0) GLES30.glDeleteTextures(1, intArrayOf(t), 0)
         }
         brushTex = 0
+        textureGenerator.release()
+        appliedTextureKind = -1
+        appliedHardness = -1f
         compTexA = 0
         compTexB = 0
         thumbTex = 0
@@ -771,13 +761,13 @@ void main() {
         quadProgram = linkProgram(QUAD_VERTEX_SHADER, QUAD_FRAGMENT_SHADER)
         checkerProgram = linkProgram(QUAD_VERTEX_SHADER, CHECKER_FRAGMENT_SHADER)
         shadowProgram = linkProgram(QUAD_VERTEX_SHADER, SHADOW_FRAGMENT_SHADER)
-        brushTexProgram = linkProgram(QUAD_VERTEX_SHADER, BRUSH_TEX_FRAGMENT_SHADER)
         blendProgram = linkProgram(QUAD_VERTEX_SHADER, BLEND_FRAGMENT_SHADER)
 
         if (brushProgram != 0) {
             uBrushViewProj = GLES30.glGetUniformLocation(brushProgram, "uViewProj")
             uBrushColor = GLES30.glGetUniformLocation(brushProgram, "uColor")
             uBrushGrain = GLES30.glGetUniformLocation(brushProgram, "uGrain")
+            uBrushWetEdge = GLES30.glGetUniformLocation(brushProgram, "uWetEdge")
             uBrushSampler = GLES30.glGetUniformLocation(brushProgram, "uBrushTex")
         }
         if (quadProgram != 0) {
@@ -795,10 +785,6 @@ void main() {
             uShadowSize = GLES30.glGetUniformLocation(shadowProgram, "uSize")
             uShadowCanvas = GLES30.glGetUniformLocation(shadowProgram, "uCanvas")
             uShadowMargin = GLES30.glGetUniformLocation(shadowProgram, "uMargin")
-        }
-        if (brushTexProgram != 0) {
-            uGenMatrix = GLES30.glGetUniformLocation(brushTexProgram, "uMatrix")
-            uGenSize = GLES30.glGetUniformLocation(brushTexProgram, "uSize")
         }
         if (blendProgram != 0) {
             uBlendMatrix = GLES30.glGetUniformLocation(blendProgram, "uMatrix")
@@ -965,11 +951,8 @@ void main() {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
     }
 
-    /**
-     * Draws the procedural brush stamp into a 256x256 texture:
-     *  R = soft airbrush falloff, G = subtle grain.
-     */
-    private fun generateBrushTexture() {
+    /** Creates the 256x256 stamp texture and fills it with the current brush's stamp. */
+    private fun createBrushTexture() {
         val ids = IntArray(1)
         GLES30.glGenTextures(1, ids, 0)
         brushTex = ids[0]
@@ -982,31 +965,20 @@ void main() {
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_REPEAT)
+        appliedTextureKind = -1
+        appliedHardness = -1f
+        ensureBrushTexture()
+    }
 
-        val fboIds = IntArray(1)
-        GLES30.glGenFramebuffers(1, fboIds, 0)
-        val genFbo = fboIds[0]
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, genFbo)
-        GLES30.glFramebufferTexture2D(
-            GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
-            GLES30.GL_TEXTURE_2D, brushTex, 0
-        )
-
-        val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
-        if (status == GLES30.GL_FRAMEBUFFER_COMPLETE && brushTexProgram != 0) {
-            GLES30.glViewport(0, 0, BRUSH_TEX_SIZE, BRUSH_TEX_SIZE)
-            GLES30.glDisable(GLES30.GL_BLEND)
-            GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
-            GLES30.glUseProgram(brushTexProgram)
-            GLES30.glUniformMatrix4fv(uGenMatrix, 1, false, unitToNdc, 0)
-            GLES30.glUniform2f(uGenSize, 1f, 1f)
-            drawUnitQuad()
-        } else {
-            Log.e(TAG, "Brush texture FBO not complete: 0x" + Integer.toHexString(status))
-        }
-
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        GLES30.glDeleteFramebuffers(1, fboIds, 0)
+    /** Regenerates the stamp whenever the selected brush (kind / hardness) changed. */
+    private fun ensureBrushTexture() {
+        if (brushTex == 0) return
+        val kind = brush.textureKind
+        val hardness = brush.hardness
+        if (kind == appliedTextureKind && hardness == appliedHardness) return
+        appliedTextureKind = kind
+        appliedHardness = hardness
+        textureGenerator.generate(brushTex, BRUSH_TEX_SIZE, kind, hardness)
     }
 
     // =====================================================================
@@ -1061,6 +1033,7 @@ void main() {
             Color.blue(color) / 255f
         )
         GLES30.glUniform1f(uBrushGrain, brush.grain)
+        GLES30.glUniform1f(uBrushWetEdge, brush.wetEdge)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, brushTex)
         GLES30.glUniform1i(uBrushSampler, 0)
