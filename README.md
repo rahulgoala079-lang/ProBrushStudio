@@ -65,6 +65,7 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `KeyframeAnimator.kt` | Translation / Scale / Rotation / Opacity keyframe tweening |
 | `CustomBrushCreator.kt` | PNG stamp brush creator, saves under Imported / Custom |
 | `PsdExporter.kt` | Pure Kotlin layered .PSD writer (RLE, blend keys, composite) |
+| `QuickMenuView.kt` | Radial 6-slice QuickMenu (tap / flick / long-press reassign) |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
 | `ProSlider.kt` | Vertical Procreate slider (tapered thumb) for size and opacity |
@@ -190,6 +191,23 @@ Share dialog at the end.
   pinch-scales / rotates with two; ✓ rasterises it onto the layer, ✕ removes it.
 - **First launch** — when the gallery is empty, "Artwork 1" (2048×2048, white) is
   created automatically so the app never opens to a blank gallery.
+
+## Step 15: QuickMenu, Page Assist, preferences, icon
+
+- **Radial QuickMenu** — a 220dp obsidian wheel with six slices (Flip Horizontal, Clear
+  Layer, Merge Down, New Layer, Copy / Duplicate, Reset View) that springs in from 0.75
+  to 1.0. Open it with a quick tap on the middle Modify (eyedropper) button — holding it
+  still triggers the eyedropper — or with a four-finger tap on the canvas. Tap a slice or
+  flick towards one and release; long-press a slice to reassign its action.
+- **Page Assist** — Canvas Actions ▸ Page Assist shows a bottom Page Strip where each
+  top-level layer is a page: tap to flip, long-press to move up / down / delete,
+  `+ New Page` adds one.
+- **Prefs** (Canvas Actions) — Left-Handed Interface mirrors the size / opacity sidebar
+  to the right edge, Dynamic Brush Scaling keeps the stroke width constant in screen
+  pixels at any zoom, and Canvas Horizontal Flip mirrors the viewport (scaleX = -1).
+- **Branding** — adaptive vector launcher icon (`mipmap-anydpi-v26`) with an obsidian
+  `#121214` background and a cyan → violet → magenta → gold brushstroke ribbon, plus a
+  vector fallback for API 24-25 and a dark `#121214` window background.
 
 ## Step 14: custom brushes, layer groups & masks, PSD export
 
