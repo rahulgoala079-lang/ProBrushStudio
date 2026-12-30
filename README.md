@@ -354,9 +354,13 @@ and **Page Border**, plus Apply (✓) / Close (✕). Every tool renders into its
 "Manga" layer through the text-layer pipeline (`mangaBegin` / `mangaPreview` /
 `mangaApply`), so undo and layer compositing work unchanged.
 
-- **Panel Cutter**: dragging the knife line splits the page with a white manga gutter
-  (16 px horizontal / 12 px vertical) and 4 px black edges; **Page Border** draws the
-  32 px white margin with a 4 px black frame in one tap.
+- **Panel Cutter** (`MangaPanelTool.kt`): keeps a list of panel polygons starting from
+  the 32 px page frame. Every knife drag clips each crossed polygon against two half
+  planes offset ±8 px (a 16 px white gutter), with near-horizontal / near-vertical cuts
+  (< 8°) snapping to 0° / 90°. The borders are re-rendered from the polygons — white
+  fill plus a 4 px black ink border — so `+` and `T` gutter intersections merge cleanly
+  with no overlapping cross-lines, and cuts can be repeated without limit. **Page
+  Border** resets the frame.
 - **Speed Lines**: Radial Focus Burst, Parallel Speed Lines and Dramatic Flash with
   density (20–200), inner safe radius and thickness sliders; drag to move the focal
   crosshair, live preview updates as you go.
