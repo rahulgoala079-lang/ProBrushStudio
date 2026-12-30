@@ -238,6 +238,9 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     /** Fired on the UI thread with the QuickShape banner text ("Line Created", ...). */
     var onQuickShape: ((String) -> Unit)? = null
 
+    /** Fired on the UI thread when four fingers tap the canvas (radial QuickMenu). */
+    var onQuickMenu: ((Float, Float) -> Unit)? = null
+
     /** Fired on the UI thread whenever the selection state / transform changes. */
     var onSelectionChanged: (() -> Unit)? = null
 
