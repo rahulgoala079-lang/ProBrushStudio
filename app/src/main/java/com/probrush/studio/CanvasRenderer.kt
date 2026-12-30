@@ -699,6 +699,17 @@ void main() {
     /** Called on the GL thread with every layer bitmap + the thumbnail for a save. */
     var onProjectCaptured: ((List<LayerSaveData>, Bitmap, Int) -> Unit)? = null
 
+    /** Called on the GL thread with the active layer's pixels for a ColorDrop fill. */
+    var onColorDropPixels: ((IntArray, Int, Int) -> Unit)? = null
+
+    // ---- text tool ------------------------------------------------------------
+    private var textTex = 0
+    private var textW = 0
+    private var textH = 0
+    private val textMatrix = FloatArray(16)
+    private val textMvp = FloatArray(16)
+    private var textLayerId = -1
+
     // ---- reference window snapshot / photo import -------------------------------
     private var refFbo = 0
     private var refTex = 0
@@ -1262,7 +1273,7 @@ void main() {
         lineVbo = 0
         polyVbo = 0
 
-        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex[0], carryTex[1], selMaskTex, selTex, adjSourceTex, blurTexA, blurTexB, refTex, liqTex[0], liqTex[1], tlTex, galTex)
+        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex[0], carryTex[1], selMaskTex, selTex, adjSourceTex, blurTexA, blurTexB, refTex, liqTex[0], liqTex[1], tlTex, galTex, textTex)
         for (t in textures) {
             if (t != 0) GLES30.glDeleteTextures(1, intArrayOf(t), 0)
         }
@@ -1307,6 +1318,9 @@ void main() {
         tlTex = 0
         galFbo = 0
         galTex = 0
+        textTex = 0
+        textW = 0
+        textH = 0
         liqActive = false
         adjActive = false
         if (selStencilRb != 0) {
@@ -3067,6 +3081,140 @@ void main() {
         compositeDirty = true
         notifyLayers()
         notifyHistory()
+    }
+
+    // =====================================================================
+    // ColorDrop flood fill
+    // =====================================================================
+
+    /** Reads the active layer's pixels back for the flood fill (pushes an undo entry). */
+    fun colorDropBegin() {
+        val layer = layers.activeLayer ?: return
+        if (layer.isBackground) return
+        drawPendingDabs()
+        undoManager?.pushPixels(layer.id)
+        notifyHistory()
+        val pixels = readLayerPixels(layer) ?: return
+        onColorDropPixels?.invoke(pixels, canvasW, canvasH)
+    }
+
+    /** Fast bulk readback of a layer FBO into ARGB ints. */
+    private fun readLayerPixels(layer: PaintLayer): IntArray? {
+        val n = canvasW * canvasH
+        val buf = ByteBuffer.allocateDirect(n * 4).order(ByteOrder.nativeOrder())
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, layer.fbo)
+        GLES30.glReadPixels(0, 0, canvasW, canvasH, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        val pixels = IntArray(n)
+        buf.rewind()
+        buf.asIntBuffer().get(pixels)
+        for (i in 0 until n) {
+            val c = pixels[i]
+            pixels[i] = (c and 0xFF00FF00.toInt()) or
+                ((c and 0x00FF0000) ushr 16) or
+                ((c and 0x000000FF) shl 16)
+        }
+        return pixels
+    }
+
+    /** Uploads the filled pixels into the active layer texture (live threshold preview). */
+    fun colorDropPreview(pixels: IntArray) {
+        val layer = layers.activeLayer ?: return
+        if (layer.isBackground || pixels.size != canvasW * canvasH) return
+        val bmp = Bitmap.createBitmap(pixels, canvasW, canvasH, Bitmap.Config.ARGB_8888)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, layer.texture)
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        bmp.recycle()
+        compositeDirty = true
+    }
+
+    fun colorDropCommit() {
+        compositeDirty = true
+        notifyHistory()
+    }
+
+    fun colorDropCancel() {
+        undoManager?.restoreTopPixels()
+        undoManager?.dropTopPixels()
+        compositeDirty = true
+        notifyHistory()
+    }
+
+    // =====================================================================
+    // Typography text tool
+    // =====================================================================
+
+    /** "Add Text": creates a new layer above the active one and pushes an undo entry. */
+    fun textBegin() {
+        drawPendingDabs()
+        val layer = layers.createLayerAboveActive()
+        textLayerId = layer.id
+        undoManager?.pushLayerAdded(layer.id, layers.indexOf(layer.id))
+        compositeDirty = true
+        notifyLayers()
+        notifyHistory()
+    }
+
+    /** Draws the rasterised text bitmap into the text layer with the live transform. */
+    fun textUpdate(bitmap: Bitmap, cx: Float, cy: Float, scale: Float, rotationDeg: Float) {
+        val layer = layers.activeLayer ?: return
+        if (layer.isBackground || quadProgram == 0) return
+
+        if (textTex == 0) {
+            val ids = IntArray(1)
+            GLES30.glGenTextures(1, ids, 0)
+            textTex = ids[0]
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textTex)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        }
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textTex)
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
+        textW = bitmap.width
+        textH = bitmap.height
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+
+        // clear the text layer, then draw the transformed text block
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, layer.fbo)
+        GLES30.glViewport(0, 0, canvasW, canvasH)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        GLES30.glClearColor(0f, 0f, 0f, 0f)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+
+        Matrix.setIdentityM(textMatrix, 0)
+        Matrix.translateM(textMatrix, 0, cx, cy, 0f)
+        Matrix.rotateM(textMatrix, 0, rotationDeg, 0f, 0f, 1f)
+        Matrix.scaleM(textMatrix, 0, scale, scale, 1f)
+        Matrix.translateM(textMatrix, 0, -textW * 0.5f, -textH * 0.5f, 0f)
+        Matrix.multiplyMM(textMvp, 0, canvasOrtho, 0, textMatrix, 0)
+
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glUseProgram(quadProgram)
+        GLES30.glUniformMatrix4fv(uQuadMatrix, 1, false, textMvp, 0)
+        GLES30.glUniform2f(uQuadSize, textW.toFloat(), textH.toFloat())
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textTex)
+        GLES30.glUniform1i(uQuadSampler, 0)
+        drawUnitQuad()
+
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        compositeDirty = true
+    }
+
+    fun textApply() {
+        compositeDirty = true
+        notifyHistory()
+    }
+
+    /** Cancel: undo the "layer added" entry, which removes the text layer again. */
+    fun textCancel() {
+        undo()
+        textLayerId = -1
     }
 
     // =====================================================================

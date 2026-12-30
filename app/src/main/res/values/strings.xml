@@ -56,6 +56,17 @@
     <string name="timelapse_exported">Saved to Movies/ProBrushStudio</string>
     <string name="timelapse_export_failed">Time-lapse export failed</string>
     <string name="adjustment_liquify">Liquify</string>
+    <string name="action_add_text">Add Text</string>
+    <string name="text_hint">Add Text</string>
+    <string name="text_font_sans">Sans-Serif</string>
+    <string name="text_font_serif">Serif</string>
+    <string name="text_font_mono">Monospace</string>
+    <string name="text_font_cursive">Cursive</string>
+    <string name="text_font_condensed">Condensed Bold</string>
+    <string name="text_align_left">Left</string>
+    <string name="text_align_center">Center</string>
+    <string name="text_align_right">Right</string>
+    <string name="colordrop_threshold">ColorDrop Threshold: %1$d%%</string>
     <string name="liquify_push">Push</string>
     <string name="liquify_twirl">Twirl</string>
     <string name="liquify_pinch">Pinch</string>

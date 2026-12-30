@@ -253,6 +253,28 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     /** Fired on the UI thread with every layer bitmap + thumbnail for a project save. */
     var onProjectCaptured: ((List<LayerSaveData>, Bitmap, Int) -> Unit)? = null
 
+    /** Fired on the UI thread with the active layer pixels for a ColorDrop fill. */
+    var onColorDropPixels: ((IntArray, Int, Int) -> Unit)? = null
+
+    // ---- text tool transform -------------------------------------------------
+    /** True while the text tool owns the canvas touches. */
+    var textEditing: Boolean = false
+    var textCenterX: Float = 0f
+    var textCenterY: Float = 0f
+    var textScale: Float = 1f
+    var textRotation: Float = 0f
+
+    /** Fired on the UI thread whenever the text transform changes. */
+    var onTextTransform: (() -> Unit)? = null
+
+    private var textTouchMode = 0
+    private var textLastX = 0f
+    private var textLastY = 0f
+    private var textStartDist = 0f
+    private var textStartAngle = 0f
+    private var textStartScale = 1f
+    private var textStartRotation = 0f
+
     /** Liquify warp state (mode, size, strength, active). */
     val liquify = LiquifyManager()
 
@@ -375,6 +397,9 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         }
         renderer.onProjectCaptured = { list, thumb, activeIndex ->
             post { onProjectCaptured?.invoke(list, thumb, activeIndex) }
+        }
+        renderer.onColorDropPixels = { pixels, w, h ->
+            post { onColorDropPixels?.invoke(pixels, w, h) }
         }
     }
 
@@ -542,6 +567,10 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     private fun onDown(event: MotionEvent) {
         fitAnimator?.cancel()
         removeCallbacks(quickShapeRunnable)
+        if (textEditing) {
+            handleTextTouch(event)
+            return true
+        }
         if (liquify.active) {
             mode = MODE_LIQUIFY
             camera.screenToCanvas(event.x, event.y, canvasPoint)
@@ -858,6 +887,119 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     /** Rebuilds the layer stack from a saved project. */
     fun restoreProject(data: List<LayerRestoreData>, background: Int, activeIndex: Int) {
         queueEvent { renderer.restoreProject(data, background, activeIndex) }
+        requestRender()
+    }
+
+    /** Move (one finger) and pinch-scale / rotate (two fingers) the text block. */
+    private fun handleTextTouch(event: MotionEvent) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                textTouchMode = 1
+                camera.screenToCanvas(event.x, event.y, canvasPoint)
+                textLastX = canvasPoint[0]
+                textLastY = canvasPoint[1]
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (event.pointerCount >= 2) {
+                    textTouchMode = 2
+                    textStartDist = hypot(
+                        event.getX(1) - event.getX(0),
+                        event.getY(1) - event.getY(0)
+                    ).coerceAtLeast(1f)
+                    textStartAngle = Math.toDegrees(
+                        kotlin.math.atan2(
+                            (event.getY(1) - event.getY(0)).toDouble(),
+                            (event.getX(1) - event.getX(0)).toDouble()
+                        )
+                    ).toFloat()
+                    textStartScale = textScale
+                    textStartRotation = textRotation
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (event.pointerCount >= 2 && textTouchMode == 2) {
+                    val d = hypot(
+                        event.getX(1) - event.getX(0),
+                        event.getY(1) - event.getY(0)
+                    ).coerceAtLeast(1f)
+                    val ang = Math.toDegrees(
+                        kotlin.math.atan2(
+                            (event.getY(1) - event.getY(0)).toDouble(),
+                            (event.getX(1) - event.getX(0)).toDouble()
+                        )
+                    ).toFloat()
+                    textScale = (textStartScale * d / textStartDist).coerceIn(0.1f, 8f)
+                    textRotation = textStartRotation + (ang - textStartAngle)
+                    onTextTransform?.invoke()
+                } else if (textTouchMode == 1) {
+                    camera.screenToCanvas(event.x, event.y, canvasPoint)
+                    textCenterX += canvasPoint[0] - textLastX
+                    textCenterY += canvasPoint[1] - textLastY
+                    textLastX = canvasPoint[0]
+                    textLastY = canvasPoint[1]
+                    onTextTransform?.invoke()
+                }
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (event.pointerCount <= 2) textTouchMode = 1
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> textTouchMode = 0
+        }
+    }
+
+    // ---- ColorDrop ---------------------------------------------------------------
+
+    fun colorDropBegin() {
+        queueEvent { renderer.colorDropBegin() }
+    }
+
+    fun colorDropPreview(pixels: IntArray) {
+        queueEvent { renderer.colorDropPreview(pixels) }
+        requestRender()
+    }
+
+    fun colorDropCommit() {
+        queueEvent {
+            renderer.colorDropCommit()
+            requestRender()
+        }
+        requestRender()
+    }
+
+    fun colorDropCancel() {
+        queueEvent {
+            renderer.colorDropCancel()
+            requestRender()
+        }
+        requestRender()
+    }
+
+    // ---- typography text tool ----------------------------------------------------
+
+    fun textBegin() {
+        queueEvent { renderer.textBegin() }
+        requestRender()
+    }
+
+    /** Pushes the rasterised text bitmap + current transform to the renderer. */
+    fun textUpdate(bitmap: Bitmap) {
+        queueEvent { renderer.textUpdate(bitmap, textCenterX, textCenterY, textScale, textRotation) }
+        requestRender()
+    }
+
+    fun textApply() {
+        queueEvent {
+            renderer.textApply()
+            requestRender()
+        }
+        requestRender()
+    }
+
+    fun textCancel() {
+        queueEvent {
+            renderer.textCancel()
+            requestRender()
+        }
         requestRender()
     }
 

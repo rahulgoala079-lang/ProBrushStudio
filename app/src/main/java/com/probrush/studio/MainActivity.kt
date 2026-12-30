@@ -10,6 +10,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -18,6 +19,7 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -34,6 +36,7 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
@@ -92,6 +95,28 @@ class MainActivity : ComponentActivity() {
 
     // Step 10: time-lapse recorder + liquify warp
     private val timeLapse by lazy { TimeLapseRecorder(this) }
+
+    // Step 11: ColorDrop + typography text tool
+    private val colorDrop = ColorDropManager()
+    private val textTool = TextToolManager()
+    private lateinit var colorDroplet: View
+    private lateinit var colorDropBar: View
+    private lateinit var colorDropLabel: TextView
+    private lateinit var colorDropSeek: SeekBar
+    private lateinit var textEntryBar: View
+    private lateinit var textInput: EditText
+    private lateinit var textBar: View
+    private lateinit var textFontButton: TextView
+    private lateinit var textAlignButton: TextView
+    private lateinit var textSizeLabel: TextView
+    private lateinit var textSpacingLabel: TextView
+    private lateinit var textSizeSeek: SeekBar
+    private lateinit var textSpacingSeek: SeekBar
+    private var colorDropPixels: IntArray? = null
+    private var colorDropSeedX = 0
+    private var colorDropSeedY = 0
+    private val dropHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val dropCanvasPoint = FloatArray(2)
     private val projectStorage by lazy { ProjectStorageManager(this) }
     private var projectId: String = "default"
     private var canvasWidth = 2048
@@ -269,6 +294,23 @@ class MainActivity : ComponentActivity() {
         liqSizeSeek = findViewById(R.id.liqSizeSeek)
         liqStrengthSeek = findViewById(R.id.liqStrengthSeek)
         wireLiquify()
+
+        colorDroplet = findViewById(R.id.colorDroplet)
+        colorDropBar = findViewById(R.id.colorDropBar)
+        colorDropLabel = findViewById(R.id.colorDropLabel)
+        colorDropSeek = findViewById(R.id.colorDropSeek)
+        textEntryBar = findViewById(R.id.textEntryBar)
+        textInput = findViewById(R.id.textInput)
+        textBar = findViewById(R.id.textBar)
+        textFontButton = findViewById(R.id.textFontButton)
+        textAlignButton = findViewById(R.id.textAlignButton)
+        textSizeLabel = findViewById(R.id.textSizeLabel)
+        textSpacingLabel = findViewById(R.id.textSpacingLabel)
+        textSizeSeek = findViewById(R.id.textSizeSeek)
+        textSpacingSeek = findViewById(R.id.textSpacingSeek)
+        wireColorDrop()
+        wireTextTool()
+
         canvasView.onTimeLapseFrame = { bitmap -> timeLapse.capture(bitmap) }
         canvasView.onProjectCaptured = { layers, thumb, activeIndex ->
             val name = projectName
@@ -458,6 +500,14 @@ class MainActivity : ComponentActivity() {
 
     /** Closes whatever floating panel is open. Returns true when something was closed. */
     private fun handleBackPanel(): Boolean {
+        if (textTool.active) {
+            cancelTextTool()
+            return true
+        }
+        if (colorDrop.active) {
+            cancelColorDrop()
+            return true
+        }
         if (canvasView.liquify.active) {
             cancelLiquify()
             return true
@@ -549,6 +599,10 @@ class MainActivity : ComponentActivity() {
         content.findViewById<TextView>(R.id.actionEditGuide).setOnClickListener {
             popup.dismiss()
             openGuideEditor()
+        }
+        content.findViewById<TextView>(R.id.actionAddText).setOnClickListener {
+            popup.dismiss()
+            startTextTool()
         }
         content.findViewById<TextView>(R.id.actionTimeLapseReplay).setOnClickListener {
             popup.dismiss()
@@ -955,6 +1009,295 @@ class MainActivity : ComponentActivity() {
                 canvasView.restoreProject(data, background, activeIndex)
             }
         }.start()
+    }
+
+    // =====================================================================
+    // Step 11: ColorDrop + typography text tool
+    // =====================================================================
+
+    private fun wireColorDrop() {
+        colorDropSeek.max = 100
+        colorDropSeek.progress = 35
+        colorDropSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                colorDrop.threshold = progress / 100f
+                updateColorDropLabel()
+                scheduleColorDropFill()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        findViewById<TextView>(R.id.colorDropApply).setOnClickListener { applyColorDrop() }
+        findViewById<TextView>(R.id.colorDropCancel).setOnClickListener { cancelColorDrop() }
+        canvasView.onColorDropPixels = { pixels, w, h -> onColorDropPixels(pixels, w, h) }
+
+        // Drag from the active colour disc: a droplet follows the finger; releasing
+        // over the canvas floods the region under it.
+        val slop = 20f * resources.displayMetrics.density
+        colorDisc.setOnTouchListener(object : View.OnTouchListener {
+            private var downX = 0f
+            private var downY = 0f
+            private var dragging = false
+
+            override fun onTouch(v: View, event: MotionEvent): Boolean {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = event.rawX
+                        downY = event.rawY
+                        dragging = false
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (!dragging && hypot(event.rawX - downX, event.rawY - downY) > slop) {
+                            dragging = true
+                            styleDroplet(canvasView.brush.color)
+                            colorDroplet.visibility = View.VISIBLE
+                        }
+                        if (dragging) {
+                            val loc = IntArray(2)
+                            colorDroplet.getLocationOnScreen(loc)
+                            val parentLoc = IntArray(2)
+                            (colorDroplet.parent as View).getLocationOnScreen(parentLoc)
+                            colorDroplet.x = event.rawX - parentLoc[0] - colorDroplet.width * 0.5f
+                            colorDroplet.y = event.rawY - parentLoc[1] - colorDroplet.height * 0.5f
+                        }
+                        return true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        colorDroplet.visibility = View.GONE
+                        if (dragging) {
+                            startColorDrop(event.rawX, event.rawY)
+                        } else {
+                            v.performClick()
+                        }
+                        dragging = false
+                        return true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        colorDroplet.visibility = View.GONE
+                        dragging = false
+                        return true
+                    }
+                }
+                return false
+            }
+        })
+    }
+
+    private fun styleDroplet(color: Int) {
+        val d = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(color)
+            setStroke((2f * resources.displayMetrics.density).toInt(), Color.WHITE)
+        }
+        colorDroplet.background = d
+    }
+
+    private fun startColorDrop(screenX: Float, screenY: Float) {
+        val loc = IntArray(2)
+        canvasView.getLocationOnScreen(loc)
+        val vx = screenX - loc[0]
+        val vy = screenY - loc[1]
+        if (vx < 0f || vy < 0f || vx > canvasView.width || vy > canvasView.height) return
+        canvasView.camera.screenToCanvas(vx, vy, dropCanvasPoint)
+        val cx = dropCanvasPoint[0]
+        val cy = dropCanvasPoint[1]
+        if (cx < 0f || cy < 0f ||
+            cx > canvasView.camera.canvasWidth || cy > canvasView.camera.canvasHeight
+        ) return
+        colorDropSeedX = cx.toInt()
+        colorDropSeedY = cy.toInt()
+        colorDrop.threshold = colorDropSeek.progress / 100f
+        colorDrop.active = true
+        canvasView.colorDropBegin()
+    }
+
+    private fun onColorDropPixels(pixels: IntArray, w: Int, h: Int) {
+        colorDrop.setSource(pixels, w, h)
+        colorDropPixels = pixels
+        colorDropBar.visibility = View.VISIBLE
+        updateColorDropLabel()
+        runColorDropFill()
+    }
+
+    private fun updateColorDropLabel() {
+        colorDropLabel.text = getString(R.string.colordrop_threshold, colorDropSeek.progress)
+    }
+
+    private fun scheduleColorDropFill() {
+        if (!colorDrop.active) return
+        dropHandler.removeCallbacksAndMessages(null)
+        dropHandler.postDelayed({ runColorDropFill() }, 90L)
+    }
+
+    private fun runColorDropFill() {
+        if (!colorDrop.active) return
+        val sx = colorDropSeedX
+        val sy = colorDropSeedY
+        val color = canvasView.brush.color
+        val threshold = colorDrop.threshold
+        Thread {
+            colorDrop.threshold = threshold
+            val filled = colorDrop.fill(sx, sy, color)
+            if (filled != null) {
+                runOnUiThread {
+                    if (colorDrop.active) canvasView.colorDropPreview(filled)
+                }
+            }
+        }.start()
+    }
+
+    private fun applyColorDrop() {
+        canvasView.colorDropCommit()
+        finishColorDrop()
+    }
+
+    private fun cancelColorDrop() {
+        canvasView.colorDropCancel()
+        finishColorDrop()
+    }
+
+    private fun finishColorDrop() {
+        colorDrop.active = false
+        colorDrop.clearSource()
+        colorDropPixels = null
+        dropHandler.removeCallbacksAndMessages(null)
+        colorDropBar.visibility = View.GONE
+    }
+
+    // ---- typography text tool ----------------------------------------------------
+
+    private fun wireTextTool() {
+        textSizeSeek.max = 100
+        textSizeSeek.progress = 32
+        textSpacingSeek.max = 100
+        textSpacingSeek.progress = 14
+
+        textSizeSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                textTool.fontSize = 40f + progress * 4.4f
+                updateTextLabels()
+                updateTextPreview()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        textSpacingSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                textTool.letterSpacing = -0.05f + progress * 0.0035f
+                updateTextLabels()
+                updateTextPreview()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+
+        textFontButton.setOnClickListener {
+            val fonts = TextFont.values()
+            textTool.font = fonts[(textTool.font.ordinal + 1) % fonts.size]
+            updateTextLabels()
+            updateTextPreview()
+        }
+        textAlignButton.setOnClickListener {
+            val aligns = TextAlign.values()
+            textTool.align = aligns[(textTool.align.ordinal + 1) % aligns.size]
+            updateTextLabels()
+            updateTextPreview()
+        }
+        findViewById<TextView>(R.id.textColorButton).setOnClickListener {
+            showColorPopover(canvasView.brush.color) { picked ->
+                canvasView.brush.color = picked
+                colorDisc.color = picked
+                textTool.color = picked
+                updateTextPreview()
+            }
+        }
+        findViewById<TextView>(R.id.textApplyButton).setOnClickListener { applyTextTool() }
+        findViewById<TextView>(R.id.textCancelButton).setOnClickListener { cancelTextTool() }
+
+        textInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: android.text.Editable?) {
+                textTool.text = s?.toString() ?: ""
+                updateTextPreview()
+            }
+        })
+
+        canvasView.onTextTransform = {
+            textTool.centerX = canvasView.textCenterX
+            textTool.centerY = canvasView.textCenterY
+            textTool.scale = canvasView.textScale
+            textTool.rotation = canvasView.textRotation
+            updateTextPreview()
+        }
+    }
+
+    private fun startTextTool() {
+        if (textTool.active) return
+        textTool.active = true
+        textTool.reset()
+        textTool.color = canvasView.brush.color
+        textTool.centerX = canvasView.camera.canvasWidth * 0.5f
+        textTool.centerY = canvasView.camera.canvasHeight * 0.5f
+        canvasView.textCenterX = textTool.centerX
+        canvasView.textCenterY = textTool.centerY
+        canvasView.textScale = 1f
+        canvasView.textRotation = 0f
+        canvasView.textEditing = true
+        canvasView.textBegin()
+
+        textEntryBar.visibility = View.VISIBLE
+        textBar.visibility = View.VISIBLE
+        fadeHud(0f, 150L)
+        textInput.setText(textTool.text)
+        textInput.setSelection(textTool.text.length)
+        textInput.requestFocus()
+        updateTextLabels()
+        updateTextPreview()
+    }
+
+    private fun updateTextLabels() {
+        textFontButton.text = textTool.font.label
+        textAlignButton.text = textTool.align.label
+        textSizeLabel.text = "Size  " + textTool.fontSize.roundToInt() + " px"
+        textSpacingLabel.text = "Spacing  " + (textTool.letterSpacing * 100f).roundToInt() + "%"
+    }
+
+    private fun updateTextPreview() {
+        if (!textTool.active) return
+        val bitmap = textTool.rasterize()
+        canvasView.textCenterX = textTool.centerX
+        canvasView.textCenterY = textTool.centerY
+        canvasView.textScale = textTool.scale
+        canvasView.textRotation = textTool.rotation
+        canvasView.textUpdate(bitmap)
+    }
+
+    private fun applyTextTool() {
+        canvasView.textApply()
+        finishTextTool()
+    }
+
+    private fun cancelTextTool() {
+        canvasView.textCancel()
+        finishTextTool()
+    }
+
+    private fun finishTextTool() {
+        textTool.active = false
+        canvasView.textEditing = false
+        textEntryBar.visibility = View.GONE
+        textBar.visibility = View.GONE
+        textInput.clearFocus()
+        val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+        imm?.hideSoftInputFromWindow(textInput.windowToken, 0)
+        textTool.release()
+        fadeHud(1f, 200L)
+        updateSelectionBars()
     }
 
     // =====================================================================

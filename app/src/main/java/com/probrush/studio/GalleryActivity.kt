@@ -62,6 +62,7 @@ class GalleryActivity : ComponentActivity() {
         }
 
         findViewById<TextView>(R.id.galleryAddButton).setOnClickListener { showNewCanvasMenu() }
+        seedFirstLaunchProject()
 
         // Gallery is the single root: Back exits the app straight away.
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -82,6 +83,19 @@ class GalleryActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         ProjectEvents.removeListener(saveListener)
+    }
+
+    /**
+     * First launch: if there is no artwork yet, create a ready-to-draw 2048x2048
+     * "Artwork 1" with a white background so the gallery is never empty.
+     */
+    private fun seedFirstLaunchProject() {
+        val prefs = getSharedPreferences("probrush_gallery", MODE_PRIVATE)
+        if (prefs.getBoolean("seeded", false)) return
+        prefs.edit().putBoolean("seeded", true).apply()
+        if (storage.listProjects().isEmpty()) {
+            storage.createProject("Artwork 1", 2048, 2048)
+        }
     }
 
     private fun reload() {

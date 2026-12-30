@@ -28,6 +28,11 @@
         android:text="@string/action_insert_photo" />
 
     <TextView
+        android:id="@+id/actionAddText"
+        style="@style/PopoverRow"
+        android:text="@string/action_add_text" />
+
+    <TextView
         android:id="@+id/actionReference"
         style="@style/PopoverRow"
         android:text="@string/action_reference" />
