@@ -1948,12 +1948,24 @@ class MainActivity : ComponentActivity() {
         }
 
         val density = resources.displayMetrics.density
-        val popup = PopupWindow(content, (272f * density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT, true)
+        // Cap the scrollable popover at 60% of the screen and sit it above the timeline.
+        val popupWidth = (272f * density).toInt()
+        content.measure(
+            View.MeasureSpec.makeMeasureSpec(popupWidth, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val maxHeight = (resources.displayMetrics.heightPixels * 0.6f).toInt()
+        val popupHeight = content.measuredHeight.coerceAtMost(maxHeight)
+        val popup = PopupWindow(content, popupWidth, popupHeight, true)
         popup.isOutsideTouchable = true
         popup.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         popup.elevation = 14f * density
         popup.setOnDismissListener { animSettingsPopup = null }
-        popup.showAsDropDown(findViewById(R.id.animSettingsButton), 0, (-contentHeightGuess(density)).toInt())
+        popup.showAsDropDown(
+            findViewById(R.id.animSettingsButton),
+            0,
+            -(popupHeight + (10f * density).toInt())
+        )
         animatePopoverIn(content, findViewById(R.id.animSettingsButton))
         animSettingsPopup = popup
     }

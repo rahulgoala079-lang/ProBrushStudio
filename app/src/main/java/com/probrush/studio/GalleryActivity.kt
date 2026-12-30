@@ -427,6 +427,10 @@ class GalleryActivity : ComponentActivity() {
             dialog.dismiss()
             confirmDelete(info)
         }
+        content.findViewById<TextView>(R.id.actionDeleteAll).setOnClickListener {
+            dialog.dismiss()
+            confirmDeleteAll()
+        }
     }
 
     private fun showRenameDialog(info: ProjectStorageManager.ProjectInfo) {
@@ -460,6 +464,44 @@ class GalleryActivity : ComponentActivity() {
             storage.deleteProject(info.id)
             reload()
         }
+    }
+
+    /** Delete All: confirmation card, then wipes every project folder. */
+    private fun confirmDeleteAll() {
+        val content = layoutInflater.inflate(R.layout.dialog_delete_confirm, null)
+        content.findViewById<TextView>(R.id.deleteTitle).text =
+            getString(R.string.gallery_delete_all_title)
+        content.findViewById<TextView>(R.id.deleteMessage).text =
+            getString(R.string.gallery_delete_all_message)
+        content.findViewById<TextView>(R.id.deleteConfirm).text =
+            getString(R.string.gallery_delete_all)
+        val dialog = showGlassDialog(content)
+        content.findViewById<TextView>(R.id.deleteCancel).setOnClickListener { dialog.dismiss() }
+        content.findViewById<TextView>(R.id.deleteConfirm).setOnClickListener {
+            dialog.dismiss()
+            deleteAllProjects()
+        }
+    }
+
+    /** Removes every project folder under filesDir/projects and refreshes the gallery. */
+    private fun deleteAllProjects() {
+        for (info in storage.listProjects()) storage.deleteProject(info.id)
+        val root = java.io.File(filesDir, "projects")
+        if (root.exists()) {
+            val children = root.listFiles()
+            if (children != null) {
+                for (child in children) {
+                    try {
+                        child.deleteRecursively()
+                    } catch (e: Exception) {
+                        // ignore
+                    }
+                }
+            }
+        }
+        adapter.selected.clear()
+        if (selectMode) setSelectMode(false)
+        reload()
     }
 
     private fun sharePng(info: ProjectStorageManager.ProjectInfo) {

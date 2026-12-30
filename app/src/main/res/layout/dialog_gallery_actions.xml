@@ -51,4 +51,11 @@
         android:drawableStart="@drawable/ic_gallery_delete"
         android:text="@string/gallery_delete"
         android:textColor="#FFFF453A" />
+
+    <TextView
+        android:id="@+id/actionDeleteAll"
+        style="@style/GalleryActionRow"
+        android:drawableStart="@drawable/ic_gallery_delete_all"
+        android:text="@string/gallery_delete_all"
+        android:textColor="#FFFF453A" />
 </LinearLayout>

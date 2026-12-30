@@ -1,13 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="272dp"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_popover_menu"
-    android:orientation="vertical"
-    android:paddingLeft="14dp"
-    android:paddingTop="10dp"
-    android:paddingRight="14dp"
-    android:paddingBottom="10dp">
+    android:overScrollMode="never"
+    android:scrollbars="none">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingLeft="14dp"
+        android:paddingTop="10dp"
+        android:paddingRight="14dp"
+        android:paddingBottom="12dp">
 
     <TextView
         android:id="@+id/animFpsLabel"
@@ -47,31 +53,32 @@
 
     <TextView
         android:id="@+id/animBlendToggle"
-        style="@style/PopoverRow"
+        style="@style/AnimRowPill"
         android:text="@string/anim_blend_primary" />
 
     <TextView
         android:id="@+id/animModeButton"
-        style="@style/PopoverRow"
+        style="@style/AnimRowPill"
         android:text="@string/anim_mode" />
 
     <TextView
         android:id="@+id/animAudioButton"
-        style="@style/PopoverRow"
+        style="@style/AnimRowPill"
         android:text="@string/anim_add_audio" />
 
     <TextView
         android:id="@+id/animKeyframeToggle"
-        style="@style/PopoverRow"
+        style="@style/AnimRowPill"
         android:text="@string/anim_keyframe_mode" />
 
     <TextView
         android:id="@+id/animExportGifButton"
-        style="@style/PopoverRow"
+        style="@style/AnimRowPill"
         android:text="@string/anim_export_gif" />
 
     <TextView
         android:id="@+id/animExportButton"
-        style="@style/PopoverRow"
+        style="@style/AnimRowPill"
         android:text="@string/anim_export" />
-</LinearLayout>
+    </LinearLayout>
+</ScrollView>

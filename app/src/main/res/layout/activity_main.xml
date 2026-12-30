@@ -48,26 +48,34 @@
         android:layout_height="match_parent"
         android:visibility="gone" />
 
-    <!-- Edge-to-edge translucent obsidian toolbar: 44dp, never overlaps (scrolls if narrow) -->
-    <HorizontalScrollView
+    <!-- Edge-to-edge translucent obsidian toolbar: 44dp. The left tool group scrolls,
+         the right group (Stabilizer .. Color Disc) stays pinned on screen. -->
+    <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="match_parent"
         android:layout_height="44dp"
         android:layout_gravity="top"
         android:background="@drawable/bg_toolbar"
-        android:fillViewport="true"
-        android:overScrollMode="never"
-        android:scrollbars="none">
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="2dp"
+        android:paddingRight="2dp">
 
-        <LinearLayout
-            android:layout_width="wrap_content"
+        <HorizontalScrollView
+            android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingLeft="4dp"
-            android:paddingRight="4dp">
+            android:layout_weight="1"
+            android:fillViewport="true"
+            android:overScrollMode="never"
+            android:scrollbars="none">
 
-            <!-- Left group -->
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+<!-- Left group (scrollable) -->
             <ImageView
                 android:id="@+id/galleryButton"
                 style="@style/ToolIcon"
@@ -104,13 +112,16 @@
                 android:contentDescription="@string/action_redo"
                 android:src="@drawable/ic_redo" />
 
-            <View
-                android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1"
-                android:minWidth="8dp" />
+                        </LinearLayout>
+        </HorizontalScrollView>
 
-            <!-- Right group (12dp between items) -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+<!-- Fixed right group: always fully on screen -->
             <ImageView
                 android:id="@+id/stabilizerButton"
                 style="@style/ToolIcon"
@@ -120,28 +131,28 @@
             <ImageView
                 android:id="@+id/brushLibraryButton"
                 style="@style/ToolIcon"
-                android:layout_marginStart="6dp"
+                android:layout_marginStart="4dp"
                 android:contentDescription="@string/action_brush_library"
                 android:src="@drawable/ic_brush" />
 
             <ImageView
                 android:id="@+id/smudgeButton"
                 style="@style/ToolIcon"
-                android:layout_marginStart="12dp"
+                android:layout_marginStart="4dp"
                 android:contentDescription="@string/action_smudge"
                 android:src="@drawable/ic_smudge" />
 
             <ImageView
                 android:id="@+id/eraserButton"
                 style="@style/ToolIcon"
-                android:layout_marginStart="12dp"
+                android:layout_marginStart="4dp"
                 android:contentDescription="@string/action_eraser"
                 android:src="@drawable/ic_eraser" />
 
             <ImageView
                 android:id="@+id/layersButton"
                 style="@style/ToolIcon"
-                android:layout_marginStart="12dp"
+                android:layout_marginStart="4dp"
                 android:contentDescription="@string/action_layers"
                 android:src="@drawable/ic_layers" />
 
@@ -149,10 +160,10 @@
                 android:id="@+id/colorDisc"
                 android:layout_width="28dp"
                 android:layout_height="28dp"
-                android:layout_marginStart="12dp"
-                android:layout_marginEnd="6dp" />
-        </LinearLayout>
-    </HorizontalScrollView>
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp" />
+                </LinearLayout>
+    </LinearLayout>
 
     <!-- Procreate-style left capsule: size slider, eyedropper square, opacity slider -->
     <LinearLayout
