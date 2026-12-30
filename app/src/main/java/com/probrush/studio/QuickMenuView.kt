@@ -105,6 +105,15 @@ class QuickMenuView @JvmOverloads constructor(
         setMinimumVisibleChange(0.001f)
     }
 
+    /** Shows the wheel at the exact centre of the root screen (ignores any tap point). */
+    fun showCentered() {
+        val w = if (width > 0) width.toFloat()
+        else resources.displayMetrics.widthPixels.toFloat()
+        val h = if (height > 0) height.toFloat()
+        else resources.displayMetrics.heightPixels.toFloat()
+        show(w * 0.5f, h * 0.5f)
+    }
+
     /** Shows the wheel centred on ([cx], [cy]) in view coordinates. */
     fun show(cx: Float, cy: Float) {
         val w = width.toFloat()

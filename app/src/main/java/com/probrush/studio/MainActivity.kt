@@ -2697,9 +2697,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showQuickMenu(screenX: Float, screenY: Float) {
-        val loc = IntArray(2)
-        quickMenu.getLocationOnScreen(loc)
-        quickMenu.show(screenX - loc[0], screenY - loc[1])
+        // The radial QuickMenu always opens at the exact centre of the screen so all
+        // six slices stay fully visible and never clip off the left edge.
+        quickMenu.showCentered()
     }
 
     private fun runQuickAction(action: String) {
@@ -2714,13 +2714,98 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Glassmorphic QuickMenu shortcut picker (replaces the old AlertDialog). */
     private fun showQuickActionPicker(index: Int) {
-        AlertDialog.Builder(this)
-            .setTitle(R.string.action_prefs)
-            .setItems(QuickMenuView.ALL_ACTIONS) { _, which ->
-                quickMenu.actions[index] = QuickMenuView.ALL_ACTIONS[which]
+        val density = resources.displayMetrics.density
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        card.background = GradientDrawable().apply {
+            cornerRadius = 22f * density
+            setColor(0xF21C1C1E.toInt())
+            setStroke((1f * density).toInt(), 0xFF38383C.toInt())
+        }
+        card.setPadding(
+            (18f * density).toInt(), (16f * density).toInt(),
+            (18f * density).toInt(), (14f * density).toInt()
+        )
+
+        val title = TextView(this)
+        title.text = getString(R.string.quickmenu_shortcut_title)
+        title.setTextColor(Color.parseColor("#FFF5F5F7"))
+        title.textSize = 16f
+        title.setTypeface(title.typeface, android.graphics.Typeface.BOLD)
+        card.addView(title)
+
+        val scroll = android.widget.ScrollView(this)
+        scroll.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        val list = LinearLayout(this)
+        list.orientation = LinearLayout.VERTICAL
+        scroll.addView(list)
+
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setContentView(card)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.setDimAmount(0.5f)
+        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        dialog.window?.setLayout(
+            (290f * density).toInt(),
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+
+        for (action in QuickMenuView.ALL_ACTIONS) {
+            val row = TextView(this)
+            row.text = action
+            row.setTextColor(Color.parseColor("#FFF5F5F7"))
+            row.textSize = 13f
+            row.gravity = android.view.Gravity.CENTER_VERTICAL
+            row.setPadding((12f * density).toInt(), 0, (12f * density).toInt(), 0)
+            row.background = GradientDrawable().apply {
+                cornerRadius = 12f * density
+                setColor(0xFF2C2C2E.toInt())
             }
-            .show()
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, (40f * density).toInt()
+            )
+            lp.topMargin = (8f * density).toInt()
+            row.layoutParams = lp
+            row.isClickable = true
+            row.setOnClickListener {
+                tick(it)
+                quickMenu.actions[index] = action
+                dialog.dismiss()
+            }
+            list.addView(row)
+        }
+        card.addView(scroll)
+
+        val cancel = TextView(this)
+        cancel.text = getString(R.string.dialog_cancel)
+        cancel.setTextColor(Color.parseColor("#FFF5F5F7"))
+        cancel.textSize = 13f
+        cancel.gravity = android.view.Gravity.CENTER
+        cancel.background = GradientDrawable().apply {
+            cornerRadius = 18f * density
+            setColor(0xFF2C2C2E.toInt())
+        }
+        val clp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, (38f * density).toInt()
+        )
+        clp.topMargin = (12f * density).toInt()
+        cancel.layoutParams = clp
+        cancel.isClickable = true
+        cancel.setOnClickListener { dialog.dismiss() }
+        card.addView(cancel)
+
+        dialog.setOnShowListener {
+            card.post {
+                ProcreateSpringAnimator.popIn(card, card.width / 2f, card.height / 2f)
+            }
+        }
+        dialog.show()
     }
 
     // ---- Page Assist --------------------------------------------------------------

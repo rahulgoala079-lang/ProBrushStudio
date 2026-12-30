@@ -130,6 +130,7 @@
     <string name="action_crop_resize">Crop &amp; Resize</string>
     <string name="action_manga_studio">Manga Studio</string>
     <string name="action_rotate_screen">Rotate Screen</string>
+    <string name="quickmenu_shortcut_title">QuickMenu Shortcut</string>
     <string name="action_rotate_screen_full">Rotate Screen (Landscape / Portrait)</string>
     <string name="manga_panel_cutter">Panel Cutter</string>
     <string name="manga_speed_lines">Speed Lines</string>
