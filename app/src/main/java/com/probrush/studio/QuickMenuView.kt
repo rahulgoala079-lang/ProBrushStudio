@@ -6,7 +6,10 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.os.Handler
+import android.os.Looper
 import android.util.AttributeSet
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import androidx.dynamicanimation.animation.SpringAnimation
@@ -80,6 +83,9 @@ class QuickMenuView @JvmOverloads constructor(
     private var downX = 0f
     private var downY = 0f
     private var hoverIndex = -1
+    private val handler = Handler(Looper.getMainLooper())
+
+    /** Long-press (700 ms, finger held still on a slice) opens the shortcut picker. */
     private val longPress = Runnable {
         val index = sliceAt(downX, downY)
         if (index >= 0) {
@@ -87,6 +93,9 @@ class QuickMenuView @JvmOverloads constructor(
             dismiss()
         }
     }
+
+    /** Movement beyond this many pixels cancels the long-press timer. */
+    private val longPressSlop = 8f * density
 
     private val scaleSpring = SpringAnimation(this, SpringAnimation.SCALE_X, 1f).apply {
         setSpring(
@@ -142,7 +151,7 @@ class QuickMenuView @JvmOverloads constructor(
     }
 
     fun dismiss() {
-        removeCallbacks(longPress)
+        handler.removeCallbacks(longPress)
         visibility = GONE
         hoverIndex = -1
     }
@@ -189,8 +198,10 @@ class QuickMenuView @JvmOverloads constructor(
         val p = FloatArray(2)
         for (i in 0 until SLICES) {
             sliceCenter(i, p)
-            canvas.drawCircle(p[0], p[1], sliceRadius, if (i == hoverIndex) sliceActivePaint else slicePaint)
-            canvas.drawCircle(p[0], p[1], sliceRadius, borderPaint)
+            val hovered = i == hoverIndex
+            val radius = if (hovered) sliceRadius * 1.08f else sliceRadius
+            canvas.drawCircle(p[0], p[1], radius, if (hovered) sliceActivePaint else slicePaint)
+            canvas.drawCircle(p[0], p[1], radius, borderPaint)
             // Label: first word(s), wrapped to two lines.
             val label = actions[i]
             val parts = label.split(" ")
@@ -212,22 +223,31 @@ class QuickMenuView @JvmOverloads constructor(
                 downX = event.x
                 downY = event.y
                 hoverIndex = sliceAt(event.x, event.y)
-                removeCallbacks(longPress)
-                if (hoverIndex >= 0) postDelayed(longPress, 450L)
+                handler.removeCallbacks(longPress)
+                // Only a finger that lands on a slice and stays still can open the picker.
+                if (hoverIndex >= 0) handler.postDelayed(longPress, 700L)
                 invalidate()
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                val idx = sliceByDirection(event.x, event.y)
+                // Any real movement cancels the long-press timer, so sweeping around
+                // the wheel never triggers the QuickMenu Shortcut modal.
+                if (hypot(event.x - downX, event.y - downY) > longPressSlop) {
+                    handler.removeCallbacks(longPress)
+                }
+                var idx = sliceAt(event.x, event.y)
+                if (idx < 0) idx = sliceByDirection(event.x, event.y)
                 if (idx != hoverIndex) {
                     hoverIndex = idx
+                    if (idx >= 0) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     invalidate()
                 }
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                removeCallbacks(longPress)
-                var index = sliceAt(event.x, event.y)
+                handler.removeCallbacks(longPress)
+                var index = hoverIndex
+                if (index < 0) index = sliceAt(event.x, event.y)
                 if (index < 0) index = sliceByDirection(event.x, event.y)
                 if (index >= 0) {
                     val action = actions[index]
@@ -238,10 +258,13 @@ class QuickMenuView @JvmOverloads constructor(
                     onDismiss?.invoke()
                 }
                 hoverIndex = -1
+                invalidate()
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
-                removeCallbacks(longPress)
+                handler.removeCallbacks(longPress)
+                hoverIndex = -1
+                invalidate()
                 return true
             }
         }
@@ -250,6 +273,6 @@ class QuickMenuView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        removeCallbacks(longPress)
+        handler.removeCallbacks(longPress)
     }
 }
