@@ -2823,8 +2823,11 @@ void main() {
 
             if (!layer.isClipped) clipBase = layer.texture
 
-            // The lifted selection floats above its own layer.
+            // The lifted selection floats above its own layer. The lifted region is
+            // erased from the composite first so the unwarped pixels can never show
+            // through as a ghost copy under a Distort / Warp preview.
             if (selFloating && layer.id == layers.activeLayerId) {
+                eraseSelectionMaskFrom(dstFbo)
                 drawFloatingSelection(dstFbo)
                 setupCompositeBlend()
             }
@@ -2853,6 +2856,26 @@ void main() {
     }
 
     /** Draws the floating selection texture into [targetFbo] through [selMatrix]. */
+    /** Destination-out the selection mask from [dstFbo] (hides unwarped preview pixels). */
+    private fun eraseSelectionMaskFrom(dstFbo: Int) {
+        if (selEraseProgram == 0 || selMaskTex == 0) return
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, dstFbo)
+        GLES30.glViewport(0, 0, canvasW, canvasH)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFuncSeparate(
+            GLES30.GL_ZERO, GLES30.GL_ONE_MINUS_SRC_ALPHA,
+            GLES30.GL_ZERO, GLES30.GL_ONE_MINUS_SRC_ALPHA
+        )
+        GLES30.glUseProgram(selEraseProgram)
+        GLES30.glUniformMatrix4fv(uSelEraseMatrix, 1, false, unitToNdc, 0)
+        GLES30.glUniform2f(uSelEraseSize, 1f, 1f)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, selMaskTex)
+        GLES30.glUniform1i(uSelEraseMask, 0)
+        drawUnitQuad()
+        GLES30.glDisable(GLES30.GL_BLEND)
+    }
+
     private fun drawFloatingSelection(targetFbo: Int) {
         if (!selFloating || quadProgram == 0 || selTex == 0) return
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, targetFbo)

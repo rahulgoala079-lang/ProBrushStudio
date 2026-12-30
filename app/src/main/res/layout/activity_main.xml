@@ -210,112 +210,161 @@
         android:textStyle="bold"
         android:visibility="invisible" />
 
-    <!-- Bottom selection-mode pill (Lasso / Rect / Select All) -->
+    <!-- Bottom selection-mode capsule: scrollable pills + constrained feather slider -->
     <LinearLayout
         android:id="@+id/selectionBar"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginLeft="8dp"
+        android:layout_marginRight="8dp"
         android:layout_marginBottom="18dp"
-        android:background="@drawable/bg_panel"
+        android:background="@drawable/bg_bar_capsule"
+        android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="4dp"
+        android:paddingLeft="6dp"
+        android:paddingTop="5dp"
+        android:paddingRight="12dp"
+        android:paddingBottom="5dp"
         android:visibility="gone">
 
-        <TextView
-            android:id="@+id/selectionLassoButton"
-            style="@style/TopButton"
-            android:text="@string/selection_lasso" />
+        <HorizontalScrollView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:fillViewport="false"
+            android:scrollbars="none">
 
-        <TextView
-            android:id="@+id/selectionRectButton"
-            style="@style/TopButton"
-            android:text="@string/selection_rect" />
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/selectionWandButton"
-            style="@style/TopButton"
-            android:text="@string/selection_wand" />
+                <TextView
+                    android:id="@+id/selectionLassoButton"
+                    style="@style/BottomPill"
+                    android:text="@string/selection_lasso" />
 
-        <TextView
-            android:id="@+id/selectionInvertButton"
-            style="@style/TopButton"
-            android:text="@string/selection_invert" />
+                <TextView
+                    android:id="@+id/selectionRectButton"
+                    style="@style/BottomPill"
+                    android:text="@string/selection_rect" />
 
-        <TextView
-            android:id="@+id/selectionFillButton"
-            style="@style/TopButton"
-            android:text="@string/selection_fill" />
+                <TextView
+                    android:id="@+id/selectionWandButton"
+                    style="@style/BottomPill"
+                    android:text="@string/selection_wand" />
+
+                <TextView
+                    android:id="@+id/selectionInvertButton"
+                    style="@style/BottomPill"
+                    android:text="@string/selection_invert" />
+
+                <TextView
+                    android:id="@+id/selectionFillButton"
+                    style="@style/BottomPill"
+                    android:text="@string/selection_fill" />
+            </LinearLayout>
+        </HorizontalScrollView>
 
         <SeekBar
             android:id="@+id/selectionFeatherSeek"
-            android:layout_width="80dp"
+            android:layout_width="72dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
+            android:minWidth="72dp"
             android:max="100" />
 
         <TextView
             android:id="@+id/selectionAllButton"
-            style="@style/TopButton"
+            style="@style/BottomPill"
             android:text="@string/selection_all" />
     </LinearLayout>
 
-    <!-- Bottom transform action bar while a selection is being transformed -->
+    <!-- Bottom transform capsule: pinned Cancel / Apply with a scrollable pill strip -->
     <LinearLayout
         android:id="@+id/transformBar"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginLeft="8dp"
+        android:layout_marginRight="8dp"
         android:layout_marginBottom="18dp"
-        android:background="@drawable/bg_panel"
+        android:background="@drawable/bg_bar_capsule"
+        android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="4dp"
+        android:paddingLeft="6dp"
+        android:paddingTop="5dp"
+        android:paddingRight="6dp"
+        android:paddingBottom="5dp"
         android:visibility="gone">
 
         <TextView
-            android:id="@+id/transformModeUniform"
-            style="@style/TopButton"
-            android:text="@string/warp_mode_uniform" />
+            android:id="@+id/transformCancel"
+            style="@style/BottomPill"
+            android:background="@drawable/bg_pill_cancel"
+            android:paddingLeft="14dp"
+            android:paddingRight="14dp"
+            android:text="@string/transform_cancel"
+            android:textColor="#FFFF453A" />
 
-        <TextView
-            android:id="@+id/transformModeDistort"
-            style="@style/TopButton"
-            android:text="@string/warp_mode_distort" />
+        <HorizontalScrollView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:fillViewport="false"
+            android:scrollbars="none">
 
-        <TextView
-            android:id="@+id/transformModeWarp"
-            style="@style/TopButton"
-            android:text="@string/warp_mode_warp" />
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/transformFlipH"
-            style="@style/TopButton"
-            android:text="@string/transform_flip_h" />
+                <TextView
+                    android:id="@+id/transformModeUniform"
+                    style="@style/BottomPill"
+                    android:text="@string/warp_mode_uniform" />
 
-        <TextView
-            android:id="@+id/transformFlipV"
-            style="@style/TopButton"
-            android:text="@string/transform_flip_v" />
+                <TextView
+                    android:id="@+id/transformModeDistort"
+                    style="@style/BottomPill"
+                    android:text="@string/warp_mode_distort" />
 
-        <TextView
-            android:id="@+id/transformDuplicate"
-            style="@style/TopButton"
-            android:text="@string/transform_duplicate" />
+                <TextView
+                    android:id="@+id/transformModeWarp"
+                    style="@style/BottomPill"
+                    android:text="@string/warp_mode_warp" />
 
-        <TextView
-            android:id="@+id/transformCut"
-            style="@style/TopButton"
-            android:text="@string/transform_cut" />
+                <TextView
+                    android:id="@+id/transformFlipH"
+                    style="@style/BottomPill"
+                    android:text="@string/transform_flip_h" />
+
+                <TextView
+                    android:id="@+id/transformFlipV"
+                    style="@style/BottomPill"
+                    android:text="@string/transform_flip_v" />
+
+                <TextView
+                    android:id="@+id/transformDuplicate"
+                    style="@style/BottomPill"
+                    android:text="@string/transform_duplicate" />
+
+                <TextView
+                    android:id="@+id/transformCut"
+                    style="@style/BottomPill"
+                    android:text="@string/transform_cut" />
+            </LinearLayout>
+        </HorizontalScrollView>
 
         <TextView
             android:id="@+id/transformApply"
-            style="@style/TopButton"
-            android:text="@string/transform_apply" />
-
-        <TextView
-            android:id="@+id/transformCancel"
-            style="@style/TopButton"
-            android:text="@string/transform_cancel" />
+            style="@style/BottomPill"
+            android:background="@drawable/bg_pill_apply"
+            android:paddingLeft="14dp"
+            android:paddingRight="14dp"
+            android:text="@string/transform_apply"
+            android:textColor="#FFFFFFFF" />
     </LinearLayout>
 
     <!-- Bottom adjustment capsule (HSB / Color Balance preview) -->

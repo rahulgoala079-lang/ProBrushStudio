@@ -653,6 +653,14 @@ class MainActivity : ComponentActivity() {
         selectionBar.visibility = if (inSelection && !transforming) View.VISIBLE else View.GONE
         transformBar.visibility = if (transforming) View.VISIBLE else View.GONE
         if (transforming) updateWarpTabs()
+        val mode = canvasView.selection.mode
+        findViewById<TextView>(R.id.selectionLassoButton).isSelected =
+            mode == SelectionMode.FREEHAND
+        findViewById<TextView>(R.id.selectionRectButton).isSelected =
+            mode == SelectionMode.RECTANGLE
+        findViewById<TextView>(R.id.selectionWandButton).isSelected =
+            mode == SelectionMode.MAGIC_WAND
+        findViewById<TextView>(R.id.selectionFillButton).isSelected = canvasView.selection.colorFill
         selectionOverlay.invalidate()
     }
 
@@ -4077,23 +4085,37 @@ class MainActivity : ComponentActivity() {
         canvasView.onSelectionChanged = { updateSelectionBars() }
         selectionOverlay.postInvalidateOnAnimation()
 
-        findViewById<TextView>(R.id.selectionLassoButton).setOnClickListener {
+        val lassoButton = findViewById<TextView>(R.id.selectionLassoButton)
+        lassoButton.setOnClickListener {
+            tick(it)
             canvasView.setSelectionMode(SelectionMode.FREEHAND)
+            updateSelectionBars()
         }
-        findViewById<TextView>(R.id.selectionRectButton).setOnClickListener {
+        val rectButton = findViewById<TextView>(R.id.selectionRectButton)
+        rectButton.setOnClickListener {
+            tick(it)
             canvasView.setSelectionMode(SelectionMode.RECTANGLE)
+            updateSelectionBars()
         }
-        findViewById<TextView>(R.id.selectionAllButton).setOnClickListener {
+        val allButton = findViewById<TextView>(R.id.selectionAllButton)
+        allButton.setOnClickListener {
+            tick(it)
             canvasView.selectAllLayer()
         }
-        findViewById<TextView>(R.id.selectionWandButton).setOnClickListener {
+        val wandButton = findViewById<TextView>(R.id.selectionWandButton)
+        wandButton.setOnClickListener {
+            tick(it)
             canvasView.setSelectionMode(SelectionMode.MAGIC_WAND)
+            updateSelectionBars()
         }
-        findViewById<TextView>(R.id.selectionInvertButton).setOnClickListener {
+        val invertButton = findViewById<TextView>(R.id.selectionInvertButton)
+        invertButton.setOnClickListener {
+            tick(it)
             canvasView.selectionInvert()
         }
         val fillButton = findViewById<TextView>(R.id.selectionFillButton)
         fillButton.setOnClickListener {
+            tick(it)
             canvasView.selection.colorFill = !canvasView.selection.colorFill
             fillButton.isSelected = canvasView.selection.colorFill
         }
@@ -4110,23 +4132,29 @@ class MainActivity : ComponentActivity() {
         )
 
         findViewById<TextView>(R.id.transformFlipH).setOnClickListener {
+            tick(it)
             canvasView.flipSelectionHorizontal()
         }
         findViewById<TextView>(R.id.transformFlipV).setOnClickListener {
+            tick(it)
             canvasView.flipSelectionVertical()
         }
         findViewById<TextView>(R.id.transformDuplicate).setOnClickListener {
+            tick(it)
             canvasView.duplicateSelection()
         }
         findViewById<TextView>(R.id.transformCut).setOnClickListener {
+            tick(it)
             canvasView.cutSelection()
             updateSelectionBars()
         }
         findViewById<TextView>(R.id.transformApply).setOnClickListener {
+            tick(it)
             canvasView.applySelection()
             updateSelectionBars()
         }
         findViewById<TextView>(R.id.transformCancel).setOnClickListener {
+            tick(it)
             canvasView.cancelSelection()
             updateSelectionBars()
         }
