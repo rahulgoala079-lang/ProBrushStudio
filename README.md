@@ -237,6 +237,15 @@ Share dialog at the end.
 
 ## Radial QuickMenu
 
+### QuickMenu touch model
+
+`ACTION_DOWN` on a slice arms a manual `Handler` long-press (700 ms). `ACTION_MOVE`
+cancels it as soon as the finger travels more than 8dp, so sweeping around the wheel
+only highlights slices (blue tint, 1.08x scale, CLOCK_TICK haptic on each new slice);
+`ACTION_UP` runs the hovered slice and closes the menu. The shortcut picker only opens
+when the finger stays completely still on a slice for 700 ms.
+
+
 The wheel always opens at the exact centre of the screen (`QuickMenuView.showCentered()`
 uses the view's own width/height, which fills the root), ignoring the tap coordinates,
 so all six slices stay fully visible and never clip off the left edge or overlap the
