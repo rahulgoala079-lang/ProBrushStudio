@@ -1003,6 +1003,20 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         requestRender()
     }
 
+    // ---- animation assist ---------------------------------------------------------
+
+    fun setOnionSkin(enabled: Boolean, frames: Int, opacity: Float) {
+        queueEvent { renderer.setOnionSkin(enabled, frames, opacity) }
+        requestRender()
+    }
+
+    /** Renders one animation frame (over the background) at [size] on the GL thread. */
+    fun renderFrameForExport(layerId: Int, size: Int, callback: (Bitmap) -> Unit) {
+        queueEvent {
+            renderer.renderFrameForExport(layerId, size) { bmp -> post { callback(bmp) } }
+        }
+    }
+
     /** Switches the active tool on the GL thread (Brush / Smudge / Eraser). */
     fun setTool(tool: ToolMode) {
         brush.tool = tool

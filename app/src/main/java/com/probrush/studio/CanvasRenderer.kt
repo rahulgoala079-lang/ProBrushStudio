@@ -75,6 +75,8 @@ class CanvasRenderer(
         private const val REF_SIZE = 256
         private const val TL_SIZE = 720
         private const val GAL_SIZE = 512
+        private const val ONION_PREV_TINT = 0xFFFF453A.toInt()
+        private const val ONION_NEXT_TINT = 0xFF30D158.toInt()
 
         /** Soft drop-shadow margin around the canvas, in canvas pixels. */
         private const val SHADOW_MARGIN = 60f
@@ -411,6 +413,20 @@ void main() {
 }
 """
 
+        // ---- onion skin: tinted, semi-transparent adjacent animation frames ----
+        private const val ONION_FRAGMENT_SHADER = """#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uSrc;
+uniform vec3 uTint;
+uniform float uAlpha;
+out vec4 fragColor;
+void main() {
+    vec4 c = texture(uSrc, vUv);
+    fragColor = vec4(c.rgb * uTint * uAlpha, c.a * uAlpha);
+}
+"""
+
         // ---- selection: flat white fill (stencil mask) -------------------------
         private const val FLAT_FRAGMENT_SHADER = """#version 300 es
 precision mediump float;
@@ -701,6 +717,20 @@ void main() {
 
     /** Called on the GL thread with the active layer's pixels for a ColorDrop fill. */
     var onColorDropPixels: ((IntArray, Int, Int) -> Unit)? = null
+
+    // ---- animation onion skin + export -----------------------------------------
+    private var onionProgram = 0
+    private var uOnionMatrix = -1
+    private var uOnionSize = -1
+    private var uOnionSrc = -1
+    private var uOnionTint = -1
+    private var uOnionAlpha = -1
+    private var onionEnabled = false
+    private var onionFrames = 2
+    private var onionOpacity = 1f
+    private var exportFbo = 0
+    private var exportTex = 0
+    private var exportSize = 0
 
     // ---- text tool ------------------------------------------------------------
     private var textTex = 0
@@ -1241,7 +1271,7 @@ void main() {
         }
         layers.release()
 
-        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, blendProgram, shadowProgram, smudgeProgram, pickupProgram, lineProgram, flatProgram, selLiftProgram, selEraseProgram, adjProgram, blurProgram, bloomExtractProgram, bloomCompositeProgram, sharpenProgram, liquifyProgram)) {
+        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, blendProgram, shadowProgram, smudgeProgram, pickupProgram, lineProgram, flatProgram, selLiftProgram, selEraseProgram, adjProgram, blurProgram, bloomExtractProgram, bloomCompositeProgram, sharpenProgram, liquifyProgram, onionProgram)) {
             if (p != 0) GLES30.glDeleteProgram(p)
         }
         brushProgram = 0
@@ -1261,6 +1291,7 @@ void main() {
         bloomCompositeProgram = 0
         sharpenProgram = 0
         liquifyProgram = 0
+        onionProgram = 0
         guideVertexCount = 0
 
         val buffers = intArrayOf(quadVbo, brushQuadVbo, instanceVbo, lineVbo, polyVbo)
@@ -1273,7 +1304,7 @@ void main() {
         lineVbo = 0
         polyVbo = 0
 
-        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex[0], carryTex[1], selMaskTex, selTex, adjSourceTex, blurTexA, blurTexB, refTex, liqTex[0], liqTex[1], tlTex, galTex, textTex)
+        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex[0], carryTex[1], selMaskTex, selTex, adjSourceTex, blurTexA, blurTexB, refTex, liqTex[0], liqTex[1], tlTex, galTex, textTex, exportTex)
         for (t in textures) {
             if (t != 0) GLES30.glDeleteTextures(1, intArrayOf(t), 0)
         }
@@ -1289,7 +1320,7 @@ void main() {
         carryIndex = 0
         compositeTex = 0
 
-        val fbos = intArrayOf(compFboA, compFboB, thumbFbo, carryFbo[0], carryFbo[1], selMaskFbo, selFbo, adjSourceFbo, blurFboA, blurFboB, refFbo, liqFbo[0], liqFbo[1], tlFbo, galFbo)
+        val fbos = intArrayOf(compFboA, compFboB, thumbFbo, carryFbo[0], carryFbo[1], selMaskFbo, selFbo, adjSourceFbo, blurFboA, blurFboB, refFbo, liqFbo[0], liqFbo[1], tlFbo, galFbo, exportFbo)
         for (f in fbos) {
             if (f != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(f), 0)
         }
@@ -1321,6 +1352,9 @@ void main() {
         textTex = 0
         textW = 0
         textH = 0
+        exportFbo = 0
+        exportTex = 0
+        exportSize = 0
         liqActive = false
         adjActive = false
         if (selStencilRb != 0) {
@@ -1367,6 +1401,7 @@ void main() {
         bloomCompositeProgram = linkProgram(QUAD_VERTEX_SHADER, BLOOM_COMPOSITE_FRAGMENT_SHADER)
         sharpenProgram = linkProgram(QUAD_VERTEX_SHADER, SHARPEN_FRAGMENT_SHADER)
         liquifyProgram = linkProgram(QUAD_VERTEX_SHADER, LIQUIFY_FRAGMENT_SHADER)
+        onionProgram = linkProgram(QUAD_VERTEX_SHADER, ONION_FRAGMENT_SHADER)
 
         if (brushProgram != 0) {
             uBrushViewProj = GLES30.glGetUniformLocation(brushProgram, "uViewProj")
@@ -1426,6 +1461,13 @@ void main() {
             uAdjSat = GLES30.glGetUniformLocation(adjProgram, "uSat")
             uAdjBright = GLES30.glGetUniformLocation(adjProgram, "uBright")
             uAdjBalance = GLES30.glGetUniformLocation(adjProgram, "uBalance")
+        }
+        if (onionProgram != 0) {
+            uOnionMatrix = GLES30.glGetUniformLocation(onionProgram, "uMatrix")
+            uOnionSize = GLES30.glGetUniformLocation(onionProgram, "uSize")
+            uOnionSrc = GLES30.glGetUniformLocation(onionProgram, "uSrc")
+            uOnionTint = GLES30.glGetUniformLocation(onionProgram, "uTint")
+            uOnionAlpha = GLES30.glGetUniformLocation(onionProgram, "uAlpha")
         }
         if (liquifyProgram != 0) {
             uLiqMatrix = GLES30.glGetUniformLocation(liquifyProgram, "uMatrix")
@@ -2118,9 +2160,28 @@ void main() {
 
         var clipBase = 0
         val count = layers.count
+        val onionOn = onionEnabled && onionProgram != 0
+        val activeFrame = if (onionOn) activeFrameIndex() else -1
         for (i in 0 until count) {
             val layer = layers.get(i)
             if (layer.isBackground) continue
+            if (onionOn) {
+                val offset = frameIndexOf(layer.id) - activeFrame
+                if (offset != 0) {
+                    val n = kotlin.math.abs(offset)
+                    if (n <= onionFrames && layer.isVisible) {
+                        val base = when (n) {
+                            1 -> 0.35f
+                            2 -> 0.20f
+                            else -> 0.10f
+                        }
+                        val tint = if (offset < 0) ONION_PREV_TINT else ONION_NEXT_TINT
+                        drawOnionLayer(dstFbo, layer.texture, tint, base * onionOpacity)
+                        setupCompositeBlend()
+                    }
+                    continue
+                }
+            }
             if (!layer.isVisible) {
                 // A hidden layer also hides everything clipped to it.
                 clipBase = 0
@@ -3215,6 +3276,142 @@ void main() {
     fun textCancel() {
         undo()
         textLayerId = -1
+    }
+
+    // =====================================================================
+    // Animation Assist: onion skinning + frame export
+    // =====================================================================
+
+    /** Index of a layer among the paint layers (animation frames), -1 if not a frame. */
+    private fun frameIndexOf(layerId: Int): Int {
+        var index = 0
+        for (i in 0 until layers.count) {
+            val l = layers.get(i)
+            if (l.isBackground) continue
+            if (l.id == layerId) return index
+            index++
+        }
+        return -1
+    }
+
+    private fun activeFrameIndex(): Int = frameIndexOf(layers.activeLayerId)
+
+    /** Enables / configures onion skinning (disabled during playback). */
+    fun setOnionSkin(enabled: Boolean, frames: Int, opacity: Float) {
+        val changed = onionEnabled != enabled || onionFrames != frames.coerceIn(0, 3) ||
+            onionOpacity != opacity.coerceIn(0f, 1f)
+        onionEnabled = enabled
+        onionFrames = frames.coerceIn(0, 3)
+        onionOpacity = opacity.coerceIn(0f, 1f)
+        if (changed) compositeDirty = true
+    }
+
+    /** Draws one tinted, semi-transparent frame over the composite destination. */
+    private fun drawOnionLayer(dstFbo: Int, texture: Int, tint: Int, alpha: Float) {
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, dstFbo)
+        GLES30.glViewport(0, 0, canvasW, canvasH)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glUseProgram(onionProgram)
+        GLES30.glUniformMatrix4fv(uOnionMatrix, 1, false, unitToNdc, 0)
+        GLES30.glUniform2f(uOnionSize, 1f, 1f)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture)
+        GLES30.glUniform1i(uOnionSrc, 0)
+        GLES30.glUniform3f(
+            uOnionTint,
+            Color.red(tint) / 255f,
+            Color.green(tint) / 255f,
+            Color.blue(tint) / 255f
+        )
+        GLES30.glUniform1f(uOnionAlpha, alpha.coerceIn(0f, 1f))
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, quadVbo)
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 0, 0)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 6)
+    }
+
+    private fun ensureExportTarget(size: Int) {
+        if (exportFbo != 0 && exportSize == size) return
+        if (exportFbo != 0) {
+            GLES30.glDeleteFramebuffers(1, intArrayOf(exportFbo), 0)
+            GLES30.glDeleteTextures(1, intArrayOf(exportTex), 0)
+        }
+        val ids = IntArray(1)
+        GLES30.glGenTextures(1, ids, 0)
+        exportTex = ids[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, exportTex)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, size, size, 0,
+            GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null
+        )
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glGenFramebuffers(1, ids, 0)
+        exportFbo = ids[0]
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, exportFbo)
+        GLES30.glFramebufferTexture2D(
+            GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+            GLES30.GL_TEXTURE_2D, exportTex, 0
+        )
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        exportSize = size
+    }
+
+    /** Renders one animation frame (over the background) at [size] and reads it back. */
+    fun renderFrameForExport(layerId: Int, size: Int, callback: (Bitmap) -> Unit) {
+        val layer = layers.findById(layerId)
+        if (layer == null || layer.isBackground || quadProgram == 0) {
+            callback(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888))
+            return
+        }
+        ensureExportTarget(size)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, exportFbo)
+        GLES30.glViewport(0, 0, size, size)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        val bg = layers.findById(LayerManager.BACKGROUND_ID)
+        if (bg != null && bg.isVisible) {
+            val c = bg.color
+            GLES30.glClearColor(
+                Color.red(c) / 255f, Color.green(c) / 255f, Color.blue(c) / 255f, 1f
+            )
+        } else {
+            GLES30.glClearColor(0f, 0f, 0f, 0f)
+        }
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glUseProgram(quadProgram)
+        GLES30.glUniformMatrix4fv(uQuadMatrix, 1, false, unitToNdc, 0)
+        GLES30.glUniform2f(uQuadSize, 1f, 1f)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, layer.texture)
+        GLES30.glUniform1i(uQuadSampler, 0)
+        drawUnitQuad()
+
+        val n = size * size
+        val buf = ByteBuffer.allocateDirect(n * 4).order(ByteOrder.nativeOrder())
+        GLES30.glReadPixels(0, 0, size, size, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glDisable(GLES30.GL_BLEND)
+
+        val pixels = IntArray(n)
+        buf.rewind()
+        buf.asIntBuffer().get(pixels)
+        for (i in 0 until n) {
+            val c = pixels[i]
+            pixels[i] = (c and 0xFF00FF00.toInt()) or
+                ((c and 0x00FF0000) ushr 16) or
+                ((c and 0x000000FF) shl 16)
+        }
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        bmp.setPixels(pixels, 0, size, 0, 0, size, size)
+        callback(bmp)
     }
 
     // =====================================================================

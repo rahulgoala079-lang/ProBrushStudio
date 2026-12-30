@@ -98,6 +98,27 @@ class MainActivity : ComponentActivity() {
 
     // Step 11: ColorDrop + typography text tool
     private val colorDrop = ColorDropManager()
+
+    // Animation Assist (Step 12)
+    private val animation = AnimationManager()
+    private val animationExporter by lazy { AnimationExporter(this) }
+    private lateinit var animationTimeline: View
+    private lateinit var animPlayButton: TextView
+    private lateinit var animFrameStrip: LinearLayout
+    private lateinit var animFpsSeek: SeekBar
+    private lateinit var animFpsLabel: TextView
+    private lateinit var animOnionSeek: SeekBar
+    private lateinit var animOnionLabel: TextView
+    private lateinit var animOnionOpacitySeek: SeekBar
+    private lateinit var animOnionOpacityLabel: TextView
+    private lateinit var animModeButton: TextView
+    private val animHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val animThumbs = HashMap<Int, Bitmap>()
+    private var currentLayers: List<LayerInfo> = emptyList()
+    private var animSettingsPopup: PopupWindow? = null
+    private var animPlayIndex = 0
+    private var animPlayDirection = 1
+    private var animExporting = false
     private val textTool = TextToolManager()
     private lateinit var colorDroplet: View
     private lateinit var colorDropBar: View
@@ -311,6 +332,11 @@ class MainActivity : ComponentActivity() {
         wireColorDrop()
         wireTextTool()
 
+        animationTimeline = findViewById(R.id.animationTimeline)
+        animPlayButton = findViewById(R.id.animPlayButton)
+        animFrameStrip = findViewById(R.id.animFrameStrip)
+        wireAnimation()
+
         canvasView.onTimeLapseFrame = { bitmap -> timeLapse.capture(bitmap) }
         canvasView.onProjectCaptured = { layers, thumb, activeIndex ->
             val name = projectName
@@ -493,6 +519,15 @@ class MainActivity : ComponentActivity() {
 
     /** Closes whatever floating panel is open. Returns true when something was closed. */
     private fun handleBackPanel(): Boolean {
+        if (animation.playing) {
+            stopAnimationPlayback()
+            return true
+        }
+        val animPopup = animSettingsPopup
+        if (animPopup != null && animPopup.isShowing) {
+            animPopup.dismiss()
+            return true
+        }
         if (textTool.active) {
             cancelTextTool()
             return true
@@ -597,6 +632,13 @@ class MainActivity : ComponentActivity() {
             popup.dismiss()
             startTextTool()
         }
+        content.findViewById<TextView>(R.id.actionAnimationAssist).setOnClickListener {
+            popup.dismiss()
+            toggleAnimationAssist()
+        }
+        content.findViewById<TextView>(R.id.actionAnimationAssist).text =
+            (if (animation.active) "\u2713  " else "    ") +
+                getString(R.string.action_animation_assist)
         content.findViewById<TextView>(R.id.actionTimeLapseReplay).setOnClickListener {
             popup.dismiss()
             showTimeLapseReplay()
@@ -1002,6 +1044,304 @@ class MainActivity : ComponentActivity() {
                 canvasView.restoreProject(data, background, activeIndex)
             }
         }.start()
+    }
+
+    // =====================================================================
+    // Animation Assist: timeline, onion skin, playback, MP4 export
+    // =====================================================================
+
+    private fun wireAnimation() {
+        animPlayButton.setOnClickListener { toggleAnimationPlayback() }
+        findViewById<TextView>(R.id.animSettingsButton).setOnClickListener { showAnimationSettings() }
+        findViewById<TextView>(R.id.animAddFrame).setOnClickListener { addAnimationFrame() }
+    }
+
+    private fun toggleAnimationAssist() {
+        animation.active = !animation.active
+        if (animation.active) {
+            animationTimeline.visibility = View.VISIBLE
+            applyOnionSkin()
+            rebuildFrameStrip()
+        } else {
+            stopAnimationPlayback()
+            animationTimeline.visibility = View.GONE
+            canvasView.setOnionSkin(false, 0, 0f)
+        }
+    }
+
+    /** Animation frames = the paint layers above the background, bottom to top. */
+    private fun frameLayers(): List<LayerInfo> = currentLayers.filter { !it.isBackground }
+
+    private fun rebuildFrameStrip() {
+        animFrameStrip.removeAllViews()
+        val frames = frameLayers()
+        val density = resources.displayMetrics.density
+        val size = (44f * density).toInt()
+        val gap = (6f * density).toInt()
+        for (frame in frames) {
+            val view = ImageView(this)
+            val lp = LinearLayout.LayoutParams(size, size)
+            lp.rightMargin = gap
+            view.layoutParams = lp
+            view.scaleType = ImageView.ScaleType.CENTER_CROP
+            view.setBackgroundResource(
+                if (frame.isActive) R.drawable.bg_frame_thumb_active
+                else R.drawable.bg_frame_thumb
+            )
+            val thumb = animThumbs[frame.id]
+            if (thumb != null) view.setImageBitmap(thumb) else view.setImageDrawable(null)
+            view.contentDescription = frame.name
+            view.setOnClickListener {
+                if (animation.playing) stopAnimationPlayback()
+                canvasView.setActiveLayer(frame.id)
+                applyOnionSkin()
+                rebuildFrameStrip()
+            }
+            view.setOnLongClickListener {
+                showFrameMenu(frame)
+                true
+            }
+            animFrameStrip.addView(view)
+        }
+    }
+
+    private fun showFrameMenu(frame: LayerInfo) {
+        val items = arrayOf(
+            getString(R.string.anim_duplicate),
+            getString(R.string.anim_hold),
+            getString(R.string.anim_delete)
+        )
+        AlertDialog.Builder(this)
+            .setTitle(frame.name)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> {
+                        canvasView.duplicateLayer(frame.id)
+                        rebuildFrameStrip()
+                    }
+                    1 -> showHoldDialog(frame)
+                    2 -> {
+                        canvasView.deleteLayer(frame.id)
+                        rebuildFrameStrip()
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun showHoldDialog(frame: LayerInfo) {
+        val values = (1..10).map { "$it" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.anim_hold_title)
+            .setItems(values) { _, which ->
+                animation.setHold(frame.id, which + 1)
+            }
+            .show()
+    }
+
+    private fun addAnimationFrame() {
+        canvasView.addLayer()
+        rebuildFrameStrip()
+    }
+
+    private fun applyOnionSkin() {
+        if (!animation.active || animation.playing) {
+            canvasView.setOnionSkin(false, 0, 0f)
+            return
+        }
+        canvasView.setOnionSkin(true, animation.onionFrames, animation.onionOpacity)
+    }
+
+    private fun toggleAnimationPlayback() {
+        if (animation.playing) stopAnimationPlayback() else startAnimationPlayback()
+    }
+
+    private fun startAnimationPlayback() {
+        val frames = frameLayers()
+        if (frames.isEmpty()) return
+        animation.playing = true
+        animPlayButton.text = getString(R.string.anim_pause)
+        animPlayIndex = frames.indexOfFirst { it.isActive }.coerceAtLeast(0)
+        animPlayDirection = 1
+        canvasView.setOnionSkin(false, 0, 0f)     // no onion skins during playback
+        animHandler.removeCallbacksAndMessages(null)
+        animHandler.post(animPlayRunnable)
+    }
+
+    private val animPlayRunnable = object : Runnable {
+        override fun run() {
+            if (!animation.playing) return
+            val frames = frameLayers()
+            if (frames.isEmpty()) {
+                stopAnimationPlayback()
+                return
+            }
+            animPlayIndex = animPlayIndex.coerceIn(0, frames.size - 1)
+            val frame = frames[animPlayIndex]
+            canvasView.setActiveLayer(frame.id)
+            val hold = animation.holdFor(frame.id)
+            animHandler.postDelayed(this, (1000L / animation.fps.coerceIn(1, 30)) * hold)
+
+            // advance
+            when (animation.playbackMode) {
+                PlaybackMode.LOOP -> animPlayIndex = (animPlayIndex + 1) % frames.size
+                PlaybackMode.PING_PONG -> {
+                    if (frames.size > 1) {
+                        animPlayIndex += animPlayDirection
+                        if (animPlayIndex >= frames.size - 1) {
+                            animPlayIndex = frames.size - 1
+                            animPlayDirection = -1
+                        } else if (animPlayIndex <= 0) {
+                            animPlayIndex = 0
+                            animPlayDirection = 1
+                        }
+                    }
+                }
+                PlaybackMode.ONE_SHOT -> {
+                    if (animPlayIndex >= frames.size - 1) {
+                        stopAnimationPlayback()
+                        return
+                    }
+                    animPlayIndex++
+                }
+            }
+        }
+    }
+
+    private fun stopAnimationPlayback() {
+        animation.playing = false
+        animHandler.removeCallbacksAndMessages(null)
+        animPlayButton.text = getString(R.string.anim_play)
+        applyOnionSkin()
+        rebuildFrameStrip()
+    }
+
+    private fun showAnimationSettings() {
+        animSettingsPopup?.dismiss()
+        val content = layoutInflater.inflate(R.layout.popover_animation_settings, null)
+        animFpsSeek = content.findViewById(R.id.animFpsSeek)
+        animFpsLabel = content.findViewById(R.id.animFpsLabel)
+        animOnionSeek = content.findViewById(R.id.animOnionSeek)
+        animOnionLabel = content.findViewById(R.id.animOnionLabel)
+        animOnionOpacitySeek = content.findViewById(R.id.animOnionOpacitySeek)
+        animOnionOpacityLabel = content.findViewById(R.id.animOnionOpacityLabel)
+        animModeButton = content.findViewById(R.id.animModeButton)
+
+        animFpsSeek.max = 29
+        animFpsSeek.progress = (animation.fps - 1).coerceIn(0, 29)
+        animOnionSeek.max = 3
+        animOnionSeek.progress = animation.onionFrames
+        animOnionOpacitySeek.max = 100
+        animOnionOpacitySeek.progress = (animation.onionOpacity * 100f).roundToInt()
+        updateAnimationSettingsLabels()
+
+        animFpsSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                animation.fps = progress + 1
+                updateAnimationSettingsLabels()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        animOnionSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                animation.onionFrames = progress.coerceIn(0, 3)
+                updateAnimationSettingsLabels()
+                applyOnionSkin()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        animOnionOpacitySeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                animation.onionOpacity = (progress / 100f).coerceIn(0f, 1f)
+                updateAnimationSettingsLabels()
+                applyOnionSkin()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        animModeButton.setOnClickListener {
+            val modes = PlaybackMode.values()
+            animation.playbackMode = modes[(animation.playbackMode.ordinal + 1) % modes.size]
+            updateAnimationSettingsLabels()
+        }
+        content.findViewById<TextView>(R.id.animExportButton).setOnClickListener {
+            animSettingsPopup?.dismiss()
+            exportAnimation()
+        }
+
+        val density = resources.displayMetrics.density
+        val popup = PopupWindow(content, (272f * density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT, true)
+        popup.isOutsideTouchable = true
+        popup.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        popup.elevation = 14f * density
+        popup.setOnDismissListener { animSettingsPopup = null }
+        popup.showAsDropDown(findViewById(R.id.animSettingsButton), 0, (-contentHeightGuess(density)).toInt())
+        animSettingsPopup = popup
+    }
+
+    private fun contentHeightGuess(density: Float): Float = 320f * density
+
+    private fun updateAnimationSettingsLabels() {
+        animFpsLabel.text = "Frames Per Second  " + animation.fps
+        animOnionLabel.text = "Onion Skin Frames  " + animation.onionFrames
+        animOnionOpacityLabel.text =
+            "Onion Skin Opacity  " + (animation.onionOpacity * 100f).roundToInt() + "%"
+        animModeButton.text = "Playback Mode: " + animation.playbackMode.label
+    }
+
+    // ---- animation MP4 export ----------------------------------------------------
+
+    private fun exportAnimation() {
+        if (animExporting) return
+        val frames = frameLayers()
+        if (frames.isEmpty()) return
+        stopAnimationPlayback()
+        animExporting = true
+        Toast.makeText(this, R.string.anim_exporting, Toast.LENGTH_SHORT).show()
+
+        if (!animationExporter.begin(AnimationExporter.SIZE, AnimationExporter.SIZE, animation.fps)) {
+            animExporting = false
+            Toast.makeText(this, R.string.anim_export_failed, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val ids = frames.map { it.id }
+        val holds = frames.map { animation.holdFor(it.id) }
+        renderAnimationFrame(ids, holds, 0)
+    }
+
+    private fun renderAnimationFrame(ids: List<Int>, holds: List<Int>, index: Int) {
+        if (index >= ids.size) {
+            Thread {
+                animationExporter.finish { uri ->
+                    animExporting = false
+                    if (uri == null) {
+                        Toast.makeText(this, R.string.anim_export_failed, Toast.LENGTH_SHORT).show()
+                    } else {
+                        AlertDialog.Builder(this)
+                            .setTitle(R.string.anim_export)
+                            .setMessage(R.string.anim_exported)
+                            .setPositiveButton(R.string.export_share) { _, _ ->
+                                animationExporter.shareVideo(uri)
+                            }
+                            .setNegativeButton(R.string.dialog_close, null)
+                            .show()
+                    }
+                }
+            }.start()
+            return
+        }
+        val hold = holds[index].coerceIn(1, 10)
+        canvasView.renderFrameForExport(ids[index], AnimationExporter.SIZE) { bitmap ->
+            Thread {
+                for (h in 0 until hold) animationExporter.pushFrame(bitmap)
+                runOnUiThread { renderAnimationFrame(ids, holds, index + 1) }
+            }.start()
+        }
     }
 
     // =====================================================================
@@ -1962,8 +2302,16 @@ class MainActivity : ComponentActivity() {
         closeDrawerButton.setOnClickListener { closeDrawer() }
         drawerScrim.setOnClickListener { closeDrawer() }
 
-        canvasView.onLayersChanged = { list -> layerAdapter.submit(list) }
-        canvasView.onThumbnail = { layerId, bitmap -> layerAdapter.setThumbnail(layerId, bitmap) }
+        canvasView.onLayersChanged = { list ->
+            layerAdapter.submit(list)
+            currentLayers = list
+            if (animation.active) rebuildFrameStrip()
+        }
+        canvasView.onThumbnail = { layerId, bitmap ->
+            layerAdapter.setThumbnail(layerId, bitmap)
+            animThumbs[layerId] = bitmap
+            if (animation.active) rebuildFrameStrip()
+        }
     }
 
     private fun toggleDrawer() {

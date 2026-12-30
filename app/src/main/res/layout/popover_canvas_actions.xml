@@ -33,6 +33,11 @@
         android:text="@string/action_add_text" />
 
     <TextView
+        android:id="@+id/actionAnimationAssist"
+        style="@style/PopoverRow"
+        android:text="@string/action_animation_assist" />
+
+    <TextView
         android:id="@+id/actionReference"
         style="@style/PopoverRow"
         android:text="@string/action_reference" />

@@ -754,6 +754,17 @@
         </LinearLayout>
     </LinearLayout>
 
+    <!-- Animation Assist floating timeline (Step 12) -->
+    <include
+        android:id="@+id/animationTimeline"
+        layout="@layout/view_animation_timeline"
+        android:layout_width="match_parent"
+        android:layout_height="76dp"
+        android:layout_gravity="bottom"
+        android:layout_marginLeft="10dp"
+        android:layout_marginRight="10dp"
+        android:layout_marginBottom="12dp" />
+
     <!-- ColorDrop ghost droplet that follows the finger -->
     <View
         android:id="@+id/colorDroplet"
