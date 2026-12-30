@@ -36,6 +36,11 @@ object ProcreateSpringAnimator {
 
     /** Anchor-aware popover morph: scales and fades in from [pivotX] / [pivotY]. */
     fun popIn(view: View, pivotX: Float, pivotY: Float) {
+        if (view.width <= 0 || view.height <= 0) {
+            // Not measured yet: wait for the first layout pass instead of using NaN pivots.
+            view.post { popIn(view, pivotX, pivotY) }
+            return
+        }
         val w = view.width.toFloat()
         val h = view.height.toFloat()
         val px = if (pivotX.isFinite()) pivotX else w * 0.5f

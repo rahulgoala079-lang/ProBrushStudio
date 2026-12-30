@@ -1050,6 +1050,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showBrushLibraryPopover() {
+        try {
+            openBrushLibraryPopover()
+        } catch (e: Exception) {
+            // Never crash the editor because of a popover problem.
+            Toast.makeText(this, "Brush library failed to open", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openBrushLibraryPopover() {
         brushPopup?.dismiss()
 
         val content = layoutInflater.inflate(R.layout.popover_brush_library, null)
@@ -1077,6 +1086,7 @@ class MainActivity : ComponentActivity() {
             R.drawable.ic_cat_calligraphy,
             R.drawable.ic_cat_airbrush,
             R.drawable.ic_cat_fx,
+            R.drawable.ic_cat_manga,
             R.drawable.ic_cat_custom
         )
         val categories = BrushPresets.CATEGORIES + BrushPresets.CUSTOM
@@ -1087,7 +1097,9 @@ class MainActivity : ComponentActivity() {
             tab.text = categories[i]
             tab.textSize = 11f
             tab.gravity = android.view.Gravity.CENTER_VERTICAL
-            tab.setCompoundDrawablesWithIntrinsicBounds(categoryIcons[i], 0, 0, 0)
+            tab.setCompoundDrawablesWithIntrinsicBounds(
+                categoryIcons[i % categoryIcons.size], 0, 0, 0
+            )
             tab.compoundDrawablePadding = (6f * density0).toInt()
             tab.setPadding(
                 (8f * density0).toInt(), (10f * density0).toInt(),
