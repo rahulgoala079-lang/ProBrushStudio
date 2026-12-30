@@ -48,6 +48,8 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `DrawingGuideOverlay.kt` | Zoom-aware 2D grid, isometric and 1-point perspective guides |
 | `TimeLapseRecorder.kt` | 720x720 JPEG keyframes, H.264 MP4 export (MediaCodec/MediaMuxer) + share |
 | `LiquifyManager.kt` | Liquify warp mode / size / strength state |
+| `GalleryActivity.kt` | Launcher gallery: 2-column project grid, canvas presets, card actions |
+| `ProjectStorageManager.kt` | `project.json` + `layer_<id>.png` + `thumbnail.png` per project |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
 | `ProSlider.kt` | Vertical Procreate slider (tapered thumb) for size and opacity |
@@ -133,6 +135,20 @@ instances (mirrored or rotated about the canvas centre) before the single instan
 draw call, so all copies render together. The guide lines are a screen-space overlay
 (`#8038BDF8`, drawn with a tiny line shader over the viewport) — they never touch the
 layer FBOs or the exported PNG.
+
+## Step 9: gallery, projects, canvas sizes
+
+`GalleryActivity` is the launcher: a 2-column dark grid of saved artworks (thumbnail,
+title — tap to rename, `2048 × 2048 px`, last modified). Long-press a card for
+**Duplicate / Share PNG / Rename / Delete**. The top-right **+** opens the canvas
+presets: Square 2048×2048, Screen 1080×2400, 4K 3840×2160, A4 2480×3508 and a Custom
+size dialog clamped to `min(GL_MAX_TEXTURE_SIZE, 4096)`.
+
+Each project lives in `filesDir/projects/<projectId>/`: `project.json` (width, height,
+background, active layer index, per-layer id / name / isVisible / opacity / blendMode /
+alphaLock / isClipped), `layer_<id>.png` per layer and `thumbnail.png`. The canvas is
+saved on `onPause()`, when tapping the **Gallery** button (far-left of the toolbar) and
+on Back; the layer PNGs are uploaded back into their FBOs after the surface is created.
 
 ## Step 10: time-lapse + liquify
 

@@ -798,8 +798,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         val bw = bitmap.width.toFloat()
         val bh = bitmap.height.toFloat()
         if (bw <= 0f || bh <= 0f) return
-        val size = camera.canvasWidth
-        val fit = min(min(camera.canvasWidth / bw, camera.canvasHeight / bh), 1e9f)
+        val fit = min(camera.canvasWidth / bw, camera.canvasHeight / bh)
         val w = bw * fit
         val h = bh * fit
         val x0 = (camera.canvasWidth - w) * 0.5f
