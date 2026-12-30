@@ -192,7 +192,7 @@ void main() {
 
         // ---- colour adjustments: HSB + colour balance ---------------------------
         private const val ADJUST_FRAGMENT_SHADER = """#version 300 es
-precision mediump float;
+precision highp float;
 in vec2 vUv;
 uniform sampler2D uSrc;
 uniform float uHue;
@@ -235,33 +235,36 @@ void main() {
 }
 """
 
-        // ---- separable gaussian blur (one pass; uDir picks horizontal or vertical) ----
+        // ---- separable gaussian blur (one pass; uDirection picks H or V) --------
         private const val BLUR_FRAGMENT_SHADER = """#version 300 es
-precision mediump float;
+precision highp float;
 in vec2 vUv;
 uniform sampler2D uSrc;
-uniform vec2 uTexel;
-uniform vec2 uDir;
+uniform vec2 uDirection;
 uniform float uRadius;
 out vec4 fragColor;
+
 void main() {
-    float radius = max(uRadius, 0.5);
-    float sigma = max(radius * 0.45, 0.0001);
-    vec4 sum = vec4(0.0);
-    float wSum = 0.0;
-    for (int i = -8; i <= 8; i++) {
-        float d = float(i) / 8.0 * radius;
-        float w = exp(-0.5 * (d * d) / (sigma * sigma));
-        sum += texture(uSrc, vUv + uDir * uTexel * d) * w;
-        wSum += w;
+    float r = clamp(uRadius, 0.0, 64.0);
+    float sigma = max(r * 0.42, 0.0001);
+    float inv = 1.0 / (2.0 * sigma * sigma);
+
+    // Fixed 13-tap kernel (6 taps per side), no dynamic loop bounds.
+    vec4 sum = texture(uSrc, vUv);
+    float wsum = 1.0;
+    for (int i = 1; i <= 6; i++) {
+        float d = (float(i) / 6.0) * r;
+        float w = exp(-d * d * inv);
+        sum += (texture(uSrc, vUv + uDirection * d) + texture(uSrc, vUv - uDirection * d)) * w;
+        wsum += 2.0 * w;
     }
-    fragColor = sum / wSum;
+    fragColor = sum / wsum;
 }
 """
 
         // ---- bloom step 1: extract bright highlights ----------------------------
         private const val BLOOM_EXTRACT_FRAGMENT_SHADER = """#version 300 es
-precision mediump float;
+precision highp float;
 in vec2 vUv;
 uniform sampler2D uSrc;
 uniform float uThreshold;
@@ -282,7 +285,7 @@ void main() {
 
         // ---- bloom step 3: add the blurred glow back over the source -------------
         private const val BLOOM_COMPOSITE_FRAGMENT_SHADER = """#version 300 es
-precision mediump float;
+precision highp float;
 in vec2 vUv;
 uniform sampler2D uSrc;
 uniform sampler2D uGlow;
@@ -300,7 +303,7 @@ void main() {
 
         // ---- 3x3 unsharp-mask sharpen --------------------------------------------
         private const val SHARPEN_FRAGMENT_SHADER = """#version 300 es
-precision mediump float;
+precision highp float;
 in vec2 vUv;
 uniform sampler2D uSrc;
 uniform vec2 uTexel;
@@ -595,7 +598,6 @@ void main() {
     private var uBlurMatrix = -1
     private var uBlurSize = -1
     private var uBlurSrc = -1
-    private var uBlurTexel = -1
     private var uBlurDir = -1
     private var uBlurRadius = -1
     private var uBloomExtractMatrix = -1
@@ -1274,8 +1276,7 @@ void main() {
             uBlurMatrix = GLES30.glGetUniformLocation(blurProgram, "uMatrix")
             uBlurSize = GLES30.glGetUniformLocation(blurProgram, "uSize")
             uBlurSrc = GLES30.glGetUniformLocation(blurProgram, "uSrc")
-            uBlurTexel = GLES30.glGetUniformLocation(blurProgram, "uTexel")
-            uBlurDir = GLES30.glGetUniformLocation(blurProgram, "uDir")
+            uBlurDir = GLES30.glGetUniformLocation(blurProgram, "uDirection")
             uBlurRadius = GLES30.glGetUniformLocation(blurProgram, "uRadius")
         }
         if (bloomExtractProgram != 0) {
@@ -2296,10 +2297,27 @@ void main() {
         blurTexB = b[1]
     }
 
+    /**
+     * Guarantees the adjustment source texture and the blur ping-pong targets exist and
+     * their FBOs are complete; re-creates them lazily when needed. Returns false when the
+     * source target still cannot be used (callers then skip the pass).
+     */
+    private fun ensureAdjustmentTargets(): Boolean {
+        if (adjSourceFbo == 0 || adjSourceTex == 0) createAdjustmentTarget()
+        if (blurFboA == 0 || blurTexA == 0 || blurFboB == 0 || blurTexB == 0) createBlurTargets()
+        if (adjSourceFbo == 0 || adjSourceTex == 0) return false
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, adjSourceFbo)
+        val ok = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) == GLES30.GL_FRAMEBUFFER_COMPLETE
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        if (!ok) Log.e(TAG, "Adjustment source FBO incomplete, skipping preview")
+        return ok
+    }
+
     /** Starts an adjustment session: clones the active layer and pushes an undo entry. */
     fun adjustmentBegin() {
         val layer = layers.activeLayer ?: return
-        if (layer.isBackground || adjSourceFbo == 0) return
+        if (layer.isBackground) return
+        if (!ensureAdjustmentTargets()) return
         drawPendingDabs()
         undoManager?.pushPixels(layer.id)
         notifyHistory()
@@ -2317,6 +2335,12 @@ void main() {
     fun adjustmentPreview(kind: Int, params: FloatArray, compare: Boolean) {
         val layer = layers.activeLayer ?: return
         if (!adjActive || layer.isBackground) return
+        if (params.size < 11) return
+        if (!ensureAdjustmentTargets()) {
+            blitTexture(adjSourceTex, layer.fbo)
+            compositeDirty = true
+            return
+        }
 
         if (compare || adjProgram == 0) {
             blitTexture(adjSourceTex, layer.fbo)
@@ -2361,8 +2385,7 @@ void main() {
         beginFullscreen(blurProgram, uBlurMatrix, uBlurSize, blurFboA)
         bindTex(0, adjSourceTex)
         GLES30.glUniform1i(uBlurSrc, 0)
-        GLES30.glUniform2f(uBlurTexel, texel, texel)
-        GLES30.glUniform2f(uBlurDir, 1f, 0f)
+        GLES30.glUniform2f(uBlurDir, texel, 0f)
         GLES30.glUniform1f(uBlurRadius, radius)
         drawUnitQuad()
 
@@ -2370,8 +2393,7 @@ void main() {
         beginFullscreen(blurProgram, uBlurMatrix, uBlurSize, targetFbo)
         bindTex(0, blurTexA)
         GLES30.glUniform1i(uBlurSrc, 0)
-        GLES30.glUniform2f(uBlurTexel, texel, texel)
-        GLES30.glUniform2f(uBlurDir, 0f, 1f)
+        GLES30.glUniform2f(uBlurDir, 0f, texel)
         GLES30.glUniform1f(uBlurRadius, radius)
         drawUnitQuad()
 
@@ -2404,8 +2426,7 @@ void main() {
         beginFullscreen(blurProgram, uBlurMatrix, uBlurSize, blurFboB)
         bindTex(0, blurTexA)
         GLES30.glUniform1i(uBlurSrc, 0)
-        GLES30.glUniform2f(uBlurTexel, texel, texel)
-        GLES30.glUniform2f(uBlurDir, 1f, 0f)
+        GLES30.glUniform2f(uBlurDir, texel, 0f)
         GLES30.glUniform1f(uBlurRadius, radius)
         drawUnitQuad()
 
@@ -2413,8 +2434,7 @@ void main() {
         beginFullscreen(blurProgram, uBlurMatrix, uBlurSize, blurFboA)
         bindTex(0, blurTexB)
         GLES30.glUniform1i(uBlurSrc, 0)
-        GLES30.glUniform2f(uBlurTexel, texel, texel)
-        GLES30.glUniform2f(uBlurDir, 0f, 1f)
+        GLES30.glUniform2f(uBlurDir, 0f, texel)
         GLES30.glUniform1f(uBlurRadius, radius)
         drawUnitQuad()
 

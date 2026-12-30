@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
     private var adjustmentsPopup: PopupWindow? = null
 
     private val adjustment = AdjustmentManager()
-    private val adjustmentParams = FloatArray(6)
+    private val adjustmentParams = FloatArray(11)
     private lateinit var adjustmentBar: View
     private lateinit var adjustmentTitle: TextView
     private lateinit var adjustmentCompareState: TextView
@@ -756,6 +756,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applySeekValue(index: Int, progress: Int) {
+        if (!adjustment.active) return
+        val p01 = (progress / 100f).coerceIn(0f, 1f)
         when (adjustment.kind) {
             AdjustmentKind.HSB -> when (index) {
                 0 -> adjustment.hueShift = (progress - 180).toFloat()
@@ -770,13 +772,13 @@ class MainActivity : ComponentActivity() {
                     2 -> adjustment.blueYellow = v
                 }
             }
-            AdjustmentKind.GAUSSIAN_BLUR -> adjustment.blurRadius = progress / 100f
+            AdjustmentKind.GAUSSIAN_BLUR -> adjustment.blurRadius = p01
             AdjustmentKind.BLOOM -> when (index) {
-                0 -> adjustment.bloomThreshold = progress / 100f
-                1 -> adjustment.bloomSize = progress / 100f
-                2 -> adjustment.bloomBurn = progress / 100f
+                0 -> adjustment.bloomThreshold = p01
+                1 -> adjustment.bloomSize = p01
+                2 -> adjustment.bloomBurn = p01
             }
-            AdjustmentKind.SHARPEN -> adjustment.sharpen = progress / 100f
+            AdjustmentKind.SHARPEN -> adjustment.sharpen = p01
         }
         updateAdjustmentLabels()
         updateAdjustmentPreview()
@@ -877,6 +879,7 @@ class MainActivity : ComponentActivity() {
     private fun signed(v: Int): String = if (v > 0) "+$v" else v.toString()
 
     private fun updateAdjustmentPreview() {
+        if (!::adjustmentBar.isInitialized || !adjustment.active) return
         adjustment.toParams(adjustmentParams)
         canvasView.adjustmentPreview(adjustment.kind.id, adjustmentParams, adjustment.compare)
     }
