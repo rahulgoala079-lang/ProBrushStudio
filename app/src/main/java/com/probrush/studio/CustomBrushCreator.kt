@@ -65,7 +65,9 @@ class CustomBrushCreator(private val context: Context) {
         scatter: Float,
         rotationJitter: Float,
         streamline: Float,
-        taper: Float
+        taper: Float,
+        assetShape: String? = null,
+        assetGrain: String? = null
     ): BrushPreset? {
         return try {
             val id = "custom-" + System.currentTimeMillis()
@@ -82,6 +84,8 @@ class CustomBrushCreator(private val context: Context) {
                 put("rotationJitter", rotationJitter.toDouble())
                 put("streamline", streamline.toDouble())
                 put("taper", taper.toDouble())
+                put("assetShape", assetShape ?: "")
+                put("assetGrain", assetGrain ?: "")
             }
             val array = readManifest()
             array.put(json)
@@ -130,7 +134,7 @@ class CustomBrushCreator(private val context: Context) {
         val id = json.optString("id")
         if (id.isEmpty()) return null
         val grainIndex = json.optInt("grain", 0).coerceIn(0, GRAIN_NAMES.size - 1)
-        return BrushPreset(
+        val preset = BrushPreset(
             id = id,
             name = json.optString("name", "Custom Brush"),
             category = BrushPresets.CUSTOM,
@@ -150,6 +154,42 @@ class CustomBrushCreator(private val context: Context) {
             pressureSize = 0.4f,
             pressureOpacity = 0.3f
         )
+        val shape = json.optString("assetShape", "")
+        val grain = json.optString("assetGrain", "")
+        if (shape.isNotEmpty()) preset.assetShape = shape
+        if (grain.isNotEmpty()) preset.assetGrain = grain
+        return preset
+    }
+
+    /** One preset per bundled shape asset (assets/brushes/shapes). */
+    fun assetPresets(loader: BrushAssetLoader): List<BrushPreset> {
+        val list = ArrayList<BrushPreset>()
+        for (shape in loader.shapeNames()) {
+            val preset = BrushPreset(
+                id = "asset-" + shape,
+                name = loader.labelFor(shape),
+                category = BrushPresets.CUSTOM,
+                textureKind = BrushTextureKind.CUSTOM,
+                size = 48f,
+                opacity = 1f,
+                flow = 0.9f,
+                spacing = 0.09f,
+                hardness = 0.8f,
+                scatter = 0.1f,
+                angle = 0f,
+                rotationJitter = 0.4f,
+                grain = 0.55f,
+                wetEdge = 0f,
+                streamline = 0.15f,
+                taper = 0.4f,
+                pressureSize = 0.45f,
+                pressureOpacity = 0.3f
+            )
+            preset.assetShape = shape
+            preset.assetGrain = "cold_press_paper"
+            list.add(preset)
+        }
+        return list
     }
 
     private fun readManifest(): JSONArray {

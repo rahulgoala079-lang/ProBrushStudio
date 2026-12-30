@@ -123,6 +123,7 @@ class MainActivity : ComponentActivity() {
     private val animation = AnimationManager()
     private val keyframes = KeyframeAnimator()
     private val customBrushCreator by lazy { CustomBrushCreator(this) }
+    private val brushAssetLoader by lazy { BrushAssetLoader(this) }
     private lateinit var quickMenu: QuickMenuView
     private lateinit var pageStrip: View
     private lateinit var pageStripRow: LinearLayout
@@ -1027,7 +1028,9 @@ class MainActivity : ComponentActivity() {
                 selectedCategory = categories[i]
                 for (t in tabs) t.isSelected = false
                 view.isSelected = true
-                adapter.setCustomBrushes(customBrushCreator.list())
+                adapter.setCustomBrushes(
+            customBrushCreator.list() + customBrushCreator.assetPresets(brushAssetLoader)
+        )
         adapter.setCategory(selectedCategory)
         content.findViewById<TextView>(R.id.brushAddButton).setOnClickListener {
             showCustomBrushCreator(adapter, list)
@@ -1037,7 +1040,9 @@ class MainActivity : ComponentActivity() {
             tabs.add(tab)
             column.addView(tab)
         }
-        adapter.setCustomBrushes(customBrushCreator.list())
+        adapter.setCustomBrushes(
+            customBrushCreator.list() + customBrushCreator.assetPresets(brushAssetLoader)
+        )
         adapter.setCategory(selectedCategory)
         content.findViewById<TextView>(R.id.brushAddButton).setOnClickListener {
             showCustomBrushCreator(adapter, list)
@@ -2376,8 +2381,16 @@ class MainActivity : ComponentActivity() {
         val content = layoutInflater.inflate(R.layout.dialog_custom_brush, null)
         val nameEdit = content.findViewById<EditText>(R.id.cbName)
         val grainSpinner = content.findViewById<Spinner>(R.id.cbGrain)
+        val shapeSpinner = content.findViewById<Spinner>(R.id.cbShape)
+        val shapeNames = listOf(getString(R.string.brush_asset_none)) +
+            brushAssetLoader.shapeNames().map { brushAssetLoader.labelFor(it) }
+        val grainNames = listOf(getString(R.string.brush_asset_none)) +
+            brushAssetLoader.grainNames().map { brushAssetLoader.labelFor(it) }
+        shapeSpinner.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_item, shapeNames
+        )
         grainSpinner.adapter = ArrayAdapter(
-            this, android.R.layout.simple_spinner_item, CustomBrushCreator.GRAIN_NAMES
+            this, android.R.layout.simple_spinner_item, grainNames
         )
         val spacingSeek = content.findViewById<SeekBar>(R.id.cbSpacing)
         val scatterSeek = content.findViewById<SeekBar>(R.id.cbScatter)
@@ -2422,6 +2435,14 @@ class MainActivity : ComponentActivity() {
                 pressureOpacity = 0.3f
             )
             preset.stampBitmap = customStamp
+            val shapeIdx = shapeSpinner.selectedItemPosition - 1
+            if (shapeIdx >= 0 && shapeIdx < brushAssetLoader.shapeNames().size) {
+                preset.assetShape = brushAssetLoader.shapeNames()[shapeIdx]
+            }
+            val grainIdx = grainSpinner.selectedItemPosition - 1
+            if (grainIdx >= 0 && grainIdx < brushAssetLoader.grainNames().size) {
+                preset.assetGrain = brushAssetLoader.grainNames()[grainIdx]
+            }
             return preset
         }
 
@@ -2465,22 +2486,34 @@ class MainActivity : ComponentActivity() {
             .setTitle(R.string.brush_custom_title)
             .setView(content)
             .setPositiveButton(R.string.brush_custom_save) { _, _ ->
+                val shapeIdx = shapeSpinner.selectedItemPosition - 1
+                val shapeName = if (shapeIdx >= 0 && shapeIdx < brushAssetLoader.shapeNames().size) {
+                    brushAssetLoader.shapeNames()[shapeIdx]
+                } else null
+                val grainIdx = grainSpinner.selectedItemPosition - 1
+                val grainName = if (grainIdx >= 0 && grainIdx < brushAssetLoader.grainNames().size) {
+                    brushAssetLoader.grainNames()[grainIdx]
+                } else null
                 val stamp = customStamp
-                if (stamp == null) {
+                if (stamp == null && shapeName == null) {
                     Toast.makeText(this, R.string.brush_custom_need_stamp, Toast.LENGTH_SHORT).show()
                 } else {
                     val saved = customBrushCreator.save(
                         nameEdit.text.toString(),
-                        stamp,
-                        grainSpinner.selectedItemPosition,
+                        stamp ?: android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888),
+                        grainIdx + 1,
                         spacingSeek.progress / 100f,
                         scatterSeek.progress / 100f,
                         jitterSeek.progress / 100f,
                         streamlineSeek.progress / 100f,
-                        taperSeek.progress / 100f
+                        taperSeek.progress / 100f,
+                        shapeName,
+                        grainName
                     )
                     if (saved != null) {
-                        adapter.setCustomBrushes(customBrushCreator.list())
+                        adapter.setCustomBrushes(
+                            customBrushCreator.list() + customBrushCreator.assetPresets(brushAssetLoader)
+                        )
                         adapter.setCategory(BrushPresets.CUSTOM)
                         list.setSelection(0)
                         Toast.makeText(this, R.string.brush_custom_saved, Toast.LENGTH_SHORT).show()

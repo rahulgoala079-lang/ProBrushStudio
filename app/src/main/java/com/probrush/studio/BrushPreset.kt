@@ -50,6 +50,10 @@ class BrushPreset(
 ) {
     /** Imported / custom brushes carry their own 256x256 stamp bitmap. */
     var stampBitmap: android.graphics.Bitmap? = null
+
+    /** Optional bundled asset names (assets/brushes/shapes|grains) for this brush. */
+    var assetShape: String? = null
+    var assetGrain: String? = null
 }
 
 /**

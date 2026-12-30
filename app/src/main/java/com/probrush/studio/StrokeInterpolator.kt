@@ -97,6 +97,10 @@ class BrushSettings {
     /** Custom stamp bitmap for [BrushTextureKind.CUSTOM] brushes. */
     @Volatile var customStamp: android.graphics.Bitmap? = null
 
+    /** Bundled 512x512 shape / grain asset names (assets/brushes/...). */
+    @Volatile var assetShape: String? = null
+    @Volatile var assetGrain: String? = null
+
     fun applyPreset(preset: BrushPreset) {
         size = preset.size
         opacity = preset.opacity
@@ -114,6 +118,8 @@ class BrushSettings {
         textureKind = preset.textureKind
         hardness = preset.hardness
         customStamp = preset.stampBitmap
+        assetShape = preset.assetShape
+        assetGrain = preset.assetGrain
     }
 }
 

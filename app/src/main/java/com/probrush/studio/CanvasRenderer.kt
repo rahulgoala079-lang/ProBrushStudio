@@ -129,6 +129,9 @@ in float vAlpha;
 in float vSeed;
 
 uniform sampler2D uBrushTex;
+uniform sampler2D uGrainTex;
+uniform float uUseGrainTex;
+uniform float uGrainTile;
 uniform vec3 uColor;
 uniform float uGrain;
 uniform float uWetEdge;
@@ -152,6 +155,11 @@ void main() {
 
     vec2 guv = fract(uv + vec2(vSeed * 0.731, vSeed * 0.317));
     float grain = texture(uBrushTex, guv).g;
+    if (uUseGrainTex > 0.5) {
+        // Bundled 512x512 paper / canvas grain, tiled in stamp space.
+        vec2 tuv = fract(uv * uGrainTile + vec2(vSeed * 0.37, vSeed * 0.61));
+        grain = mix(grain, texture(uGrainTex, tuv).r, 0.85);
+    }
     float mask = falloff * mix(1.0, 0.55 + 0.9 * grain, uGrain);
 
     // Watercolour wet edge: pigment collects along the rim of every dab.
@@ -729,6 +737,16 @@ void main() {
 
     private var uBrushViewProj = -1
     private var uBrushColor = -1
+    private var uBrushGrainTex = -1
+    private var uBrushUseGrainTex = -1
+    private var uBrushGrainTile = -1
+    private var grainTex = 0
+    private var appliedGrainName: String? = null
+    private var appliedShapeName: String? = null
+    private var assetShapeTex = 0
+
+    /** Loads a bundled asset bitmap by name ("shapes/x", "grains/y"); set by the view. */
+    var assetBitmapLoader: ((String) -> Bitmap?)? = null
     private var uBrushGrain = -1
     private var uBrushWetEdge = -1
     private var uBrushIsEraser = -1
@@ -1628,6 +1646,9 @@ void main() {
         if (brushProgram != 0) {
             uBrushViewProj = GLES30.glGetUniformLocation(brushProgram, "uViewProj")
             uBrushColor = GLES30.glGetUniformLocation(brushProgram, "uColor")
+            uBrushGrainTex = GLES30.glGetUniformLocation(brushProgram, "uGrainTex")
+            uBrushUseGrainTex = GLES30.glGetUniformLocation(brushProgram, "uUseGrainTex")
+            uBrushGrainTile = GLES30.glGetUniformLocation(brushProgram, "uGrainTile")
             uBrushGrain = GLES30.glGetUniformLocation(brushProgram, "uGrain")
             uBrushWetEdge = GLES30.glGetUniformLocation(brushProgram, "uWetEdge")
             uBrushIsEraser = GLES30.glGetUniformLocation(brushProgram, "uIsEraser")
@@ -2049,10 +2070,51 @@ void main() {
     /** Regenerates the stamp whenever the selected brush (kind / hardness) changed. */
     private var appliedCustomStamp: Bitmap? = null
 
+    /** Uploads the bundled 512x512 grain texture when the brush references one. */
+    private fun ensureGrainTexture() {
+        val name = brush.assetGrain
+        if (name == null) {
+            appliedGrainName = null
+            return
+        }
+        if (name == appliedGrainName && grainTex != 0) return
+        val bmp = assetBitmapLoader?.invoke("grains/$name") ?: return
+        if (grainTex == 0) {
+            val ids = IntArray(1)
+            GLES30.glGenTextures(1, ids, 0)
+            grainTex = ids[0]
+        }
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, grainTex)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_REPEAT)
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        appliedGrainName = name
+    }
+
     private fun ensureBrushTexture() {
         if (brushTex == 0) return
         val kind = brush.textureKind
         val hardness = brush.hardness
+        // Bundled asset shape (assets/brushes/shapes) takes priority when set.
+        val shapeName = brush.assetShape
+        if (shapeName != null) {
+            if (shapeName != appliedShapeName) {
+                val bmp = assetBitmapLoader?.invoke("shapes/$shapeName")
+                if (bmp != null) {
+                    appliedShapeName = shapeName
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, brushTex)
+                    GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+                    appliedTextureKind = kind
+                }
+            }
+            ensureGrainTexture()
+            return
+        }
+        appliedShapeName = null
         if (kind == BrushTextureKind.CUSTOM) {
             // Imported / custom brush: upload its 256x256 stamp bitmap directly.
             val stamp = brush.customStamp
@@ -2063,6 +2125,7 @@ void main() {
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
                 appliedTextureKind = kind
             }
+            ensureGrainTexture()
             return
         }
         if (kind == appliedTextureKind && hardness == appliedHardness) return
@@ -2141,6 +2204,16 @@ void main() {
         }
         GLES30.glUniform1f(uBrushGrain, brush.grain)
         GLES30.glUniform1f(uBrushWetEdge, brush.wetEdge)
+        if (grainTex != 0 && appliedGrainName != null) {
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, grainTex)
+            GLES30.glUniform1i(uBrushGrainTex, 1)
+            GLES30.glUniform1f(uBrushUseGrainTex, 1f)
+            GLES30.glUniform1f(uBrushGrainTile, 2f)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        } else {
+            GLES30.glUniform1f(uBrushUseGrainTex, 0f)
+        }
         GLES30.glUniform1f(uBrushIsEraser, if (strokeMode == ToolMode.ERASER) 1f else 0f)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, brushTex)

@@ -133,6 +133,8 @@
     <string name="brush_import_png">Import PNG</string>
     <string name="brush_use_selection">Use Selection</string>
     <string name="brush_grain_label">Grain Texture</string>
+    <string name="brush_asset_shape">Brush Shape (512px asset)</string>
+    <string name="brush_asset_none">None (procedural)</string>
     <string name="brush_custom_title">Create Custom Brush</string>
     <string name="brush_custom_saved">Custom brush saved</string>
     <string name="brush_custom_save">Save Brush</string>

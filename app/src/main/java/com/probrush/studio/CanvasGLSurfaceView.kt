@@ -197,6 +197,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     val camera = Camera2D()
     val brush = BrushSettings()
     private var renderer = CanvasRenderer(camera, brush)
+    private val assetLoader = BrushAssetLoader(context)
     private val interpolator = StrokeInterpolator(brush)
 
     /** Notified on the UI thread whenever undo/redo availability changes. */
@@ -398,6 +399,11 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
 
     /** Re-attaches the renderer -> view callbacks (also after a canvas-size change). */
     private fun wireRendererCallbacks() {
+        // Bundled 512x512 brush shape / grain assets (assets/brushes/...).
+        renderer.assetBitmapLoader = { path ->
+            if (path.startsWith("shapes/")) assetLoader.loadShape(path.removePrefix("shapes/"))
+            else assetLoader.loadGrain(path.removePrefix("grains/"))
+        }
         renderer.onHistoryChanged = { canUndo, canRedo ->
             post { onHistoryChanged?.invoke(canUndo, canRedo) }
         }
