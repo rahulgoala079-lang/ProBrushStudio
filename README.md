@@ -70,6 +70,7 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `BrushAssetLoader.kt` | Loads bundled 512x512 brush shape + grain PNGs from assets/brushes |
 | `GalleryAdapter.kt` | Elevated artwork cards: white-composited thumbs, press scale, ••• menu |
 | `AnimationAudioManager.kt` | Audio track import, MediaPlayer preview, MP4 mux source |
+| `CropResizeOverlay.kt` | Draggable crop rectangle with corner / edge handles + size pill |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
 | `ProSlider.kt` | Vertical Procreate slider (tapered thumb) for size and opacity |
@@ -195,6 +196,26 @@ Share dialog at the end.
   pinch-scales / rotates with two; ✓ rasterises it onto the layer, ✕ removes it.
 - **First launch** — when the gallery is empty, "Artwork 1" (2048×2048, white) is
   created automatically so the app never opens to a blank gallery.
+
+## Crop & Resize, Drawing Assist, Wet Mix
+
+- **Crop & Resize** (Canvas Actions): a draggable crop rectangle with 8 handles, rule of
+  thirds guides and a live `W × H px` pill (clamped 256..4096). Apply runs a GPU FBO
+  pass on the GL thread: every layer is read back, all canvas-sized render targets are
+  deleted, `canvasW` / `canvasH` (now `var`) are updated, each layer gets new
+  `(newW × newH)` FBOs, the saved pixels are re-drawn at the crop offset, the ortho
+  projection and camera are reset and the undo history is cleared — no Activity or GL
+  context restart.
+- **Drawing Assist**: toggle in the Drawing Guide bar (and in Layer Options). With an
+  active guide, stroke points are projected onto the nearest allowed direction from the
+  stroke origin — horizontal / vertical for the 2D grid, 30° / 150° / 90° for the
+  isometric grid, the ray through the vanishing point (or H/V) for 1-point perspective.
+- **Wet Mix & Dual Brush** (Brush Library, Tune tab): **Dilution** blends the composite
+  colour under the tip into the brush colour (`mix(uColor, canvasColour, dilution)`,
+  sampled through the new `vCanvasPos` varying), **Charge** depletes the dab alpha along
+  the stroke, and the **Dual Brush** button cycles a secondary mask texture (None, Paper
+  Grain, Canvas Weave, Splatter, Halftone) that multiplies the final alpha in the
+  fragment shader.
 
 ## Selection suite & animation audio
 
