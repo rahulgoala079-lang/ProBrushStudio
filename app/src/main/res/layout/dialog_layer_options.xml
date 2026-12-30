@@ -100,6 +100,21 @@
                 android:text="@string/layer_duplicate" />
 
             <TextView
+                android:id="@+id/layerGroupButton"
+                style="@style/TopButton"
+                android:text="@string/layer_group_button" />
+
+            <TextView
+                android:id="@+id/layerMaskButton"
+                style="@style/TopButton"
+                android:text="@string/layer_add_mask" />
+
+            <TextView
+                android:id="@+id/layerMaskPaintButton"
+                style="@style/TopButton"
+                android:text="@string/layer_paint_mask" />
+
+            <TextView
                 android:id="@+id/layerDeleteButton"
                 style="@style/TopButton"
                 android:layout_width="0dp"

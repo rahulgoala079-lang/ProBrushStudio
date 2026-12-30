@@ -33,6 +33,9 @@ class PaintLayer(
     var name: String,
     val texture: Int,
     val fbo: Int,
+    var maskTexture: Int = 0,
+    var maskFbo: Int = 0,
+    var groupId: Int = 0,
     var isVisible: Boolean = true,
     var opacity: Float = 1f,
     var alphaLock: Boolean = false,
@@ -53,7 +56,9 @@ class LayerInfo(
     val blendMode: BlendMode,
     val isBackground: Boolean,
     val color: Int,
-    val isActive: Boolean
+    val isActive: Boolean,
+    val hasMask: Boolean = false,
+    val groupId: Int = 0
 )
 
 /**
@@ -193,10 +198,78 @@ class LayerManager(
     }
 
     /** Deletes a paint layer and its GL objects. The background layer cannot be deleted. */
+    /** Assigns a layer to a folder group (0 removes it from any group). */
+    fun setGroup(layerId: Int, groupId: Int): Boolean {
+        val layer = findById(layerId) ?: return false
+        if (layer.isBackground) return false
+        layer.groupId = groupId
+        return true
+    }
+
+    /** Group visibility toggle: shows / hides every layer of the folder at once. */
+    fun setGroupVisible(groupId: Int, visible: Boolean): Boolean {
+        if (groupId == 0) return false
+        var changed = false
+        for (l in layers) {
+            if (l.groupId == groupId) {
+                l.isVisible = visible
+                changed = true
+            }
+        }
+        return changed
+    }
+
+    /** Attaches a non-destructive 2048x2048 mask (initialised to white = fully visible). */
+    fun addMask(id: Int): Boolean {
+        val layer = findById(id) ?: return false
+        if (layer.isBackground || layer.maskFbo != 0) return false
+        val ids = IntArray(1)
+        GLES30.glGenTextures(1, ids, 0)
+        val tex = ids[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, width, height, 0,
+            GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null
+        )
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glGenFramebuffers(1, ids, 0)
+        val fbo = ids[0]
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
+        GLES30.glFramebufferTexture2D(
+            GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, tex, 0
+        )
+        GLES30.glViewport(0, 0, width, height)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glClearColor(1f, 1f, 1f, 1f)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        layer.maskTexture = tex
+        layer.maskFbo = fbo
+        return true
+    }
+
+    fun removeMask(id: Int): Boolean {
+        val layer = findById(id) ?: return false
+        if (layer.maskFbo == 0) return false
+        GLES30.glDeleteFramebuffers(1, intArrayOf(layer.maskFbo), 0)
+        GLES30.glDeleteTextures(1, intArrayOf(layer.maskTexture), 0)
+        layer.maskFbo = 0
+        layer.maskTexture = 0
+        return true
+    }
+
     fun removeLayer(id: Int): Boolean {
         val index = indexOf(id)
         if (index <= 0) return false
         val layer = layers.removeAt(index)
+        if (layer.maskFbo != 0) {
+            GLES30.glDeleteFramebuffers(1, intArrayOf(layer.maskFbo), 0)
+            GLES30.glDeleteTextures(1, intArrayOf(layer.maskTexture), 0)
+        }
         GLES30.glDeleteFramebuffers(1, intArrayOf(layer.fbo), 0)
         GLES30.glDeleteTextures(1, intArrayOf(layer.texture), 0)
         if (activeLayerId == id) {
@@ -249,7 +322,9 @@ class LayerManager(
                     blendMode = l.blendMode,
                     isBackground = l.isBackground,
                     color = l.color,
-                    isActive = l.id == activeLayerId
+                    isActive = l.id == activeLayerId,
+                    hasMask = l.maskFbo != 0,
+                    groupId = l.groupId
                 )
             )
         }

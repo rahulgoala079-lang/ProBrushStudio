@@ -81,6 +81,9 @@ class BrushSettings {
     @Volatile var color: Int = Color.BLACK
 
     /** Copies every brush parameter of [preset] into this settings object. */
+    /** Custom stamp bitmap for [BrushTextureKind.CUSTOM] brushes. */
+    @Volatile var customStamp: android.graphics.Bitmap? = null
+
     fun applyPreset(preset: BrushPreset) {
         size = preset.size
         opacity = preset.opacity
@@ -97,6 +100,7 @@ class BrushSettings {
         pressureOpacity = preset.pressureOpacity
         textureKind = preset.textureKind
         hardness = preset.hardness
+        customStamp = preset.stampBitmap
     }
 }
 

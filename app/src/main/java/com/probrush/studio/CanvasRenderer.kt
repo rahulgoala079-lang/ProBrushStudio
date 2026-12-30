@@ -609,6 +609,8 @@ uniform float uOpacity;
 uniform int uUseClip;
 uniform vec3 uUvRowX;
 uniform vec3 uUvRowY;
+uniform sampler2D uLayerMask;
+uniform int uUseLayerMask;
 
 out vec4 fragColor;
 
@@ -647,6 +649,10 @@ void main() {
     }
 
     float a = clamp(s.a * uOpacity * mask, 0.0, 1.0);
+    if (uUseLayerMask == 1) {
+        // Non-destructive mask: finalAlpha = layerAlpha * maskLuminance.
+        a *= texture(uLayerMask, luv).r;
+    }
     vec3 sc = s.a > 0.0001 ? s.rgb / s.a : vec3(0.0);
     float da = d.a;
     vec3 dc = da > 0.0001 ? d.rgb / da : vec3(0.0);
@@ -868,6 +874,9 @@ void main() {
     private var animationPreview = false
     private var uBlendUvX = -1
     private var uBlendUvY = -1
+    private var uBlendLayerMask = -1
+    private var uBlendUseMask = -1
+    private var maskEditLayerId = -1
     private var keyframeLayerId = -1
     private val keyframeUv = FloatArray(6)
     private var keyframeOpacity = 1f
@@ -1646,6 +1655,8 @@ void main() {
             uBlendSrc = GLES30.glGetUniformLocation(blendProgram, "uSrc")
             uBlendUvX = GLES30.glGetUniformLocation(blendProgram, "uUvRowX")
             uBlendUvY = GLES30.glGetUniformLocation(blendProgram, "uUvRowY")
+            uBlendLayerMask = GLES30.glGetUniformLocation(blendProgram, "uLayerMask")
+            uBlendUseMask = GLES30.glGetUniformLocation(blendProgram, "uUseLayerMask")
             uBlendDst = GLES30.glGetUniformLocation(blendProgram, "uDst")
             uBlendMask = GLES30.glGetUniformLocation(blendProgram, "uMask")
             uBlendMode = GLES30.glGetUniformLocation(blendProgram, "uMode")
@@ -2036,10 +2047,24 @@ void main() {
     }
 
     /** Regenerates the stamp whenever the selected brush (kind / hardness) changed. */
+    private var appliedCustomStamp: Bitmap? = null
+
     private fun ensureBrushTexture() {
         if (brushTex == 0) return
         val kind = brush.textureKind
         val hardness = brush.hardness
+        if (kind == BrushTextureKind.CUSTOM) {
+            // Imported / custom brush: upload its 256x256 stamp bitmap directly.
+            val stamp = brush.customStamp
+            if (stamp != null && stamp !== appliedCustomStamp) {
+                appliedCustomStamp = stamp
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, brushTex)
+                GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, stamp, 0)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+                appliedTextureKind = kind
+            }
+            return
+        }
         if (kind == appliedTextureKind && hardness == appliedHardness) return
         appliedTextureKind = kind
         appliedHardness = hardness
@@ -2065,7 +2090,10 @@ void main() {
             return
         }
 
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, layer.fbo)
+        val paintingMask = maskEditLayerId == layer.id && layer.maskFbo != 0
+        GLES30.glBindFramebuffer(
+            GLES30.GL_FRAMEBUFFER, if (paintingMask) layer.maskFbo else layer.fbo
+        )
         GLES30.glViewport(0, 0, canvasW, canvasH)
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
         GLES30.glEnable(GLES30.GL_BLEND)
@@ -2098,12 +2126,19 @@ void main() {
         val color = brush.color
         GLES30.glUseProgram(brushProgram)
         GLES30.glUniformMatrix4fv(uBrushViewProj, 1, false, canvasOrtho, 0)
-        GLES30.glUniform3f(
-            uBrushColor,
-            Color.red(color) / 255f,
-            Color.green(color) / 255f,
-            Color.blue(color) / 255f
-        )
+        if (paintingMask) {
+            // Masks are grayscale: black hides, white restores, grey = semi-transparent.
+            val lum = (0.299f * Color.red(color) + 0.587f * Color.green(color) +
+                0.114f * Color.blue(color)) / 255f
+            GLES30.glUniform3f(uBrushColor, lum, lum, lum)
+        } else {
+            GLES30.glUniform3f(
+                uBrushColor,
+                Color.red(color) / 255f,
+                Color.green(color) / 255f,
+                Color.blue(color) / 255f
+            )
+        }
         GLES30.glUniform1f(uBrushGrain, brush.grain)
         GLES30.glUniform1f(uBrushWetEdge, brush.wetEdge)
         GLES30.glUniform1f(uBrushIsEraser, if (strokeMode == ToolMode.ERASER) 1f else 0f)
@@ -2412,7 +2447,9 @@ void main() {
             if (layer.isBackground) continue
             if (animOn || onionOn) {
                 val pinned = layer.id == pinnedBgId || layer.id == pinnedFgId
-                val isActiveFrame = layer.id == layers.activeLayerId
+                val activeGroup = layers.activeLayer?.groupId ?: 0
+                val isActiveFrame = layer.id == layers.activeLayerId ||
+                    (activeGroup != 0 && layer.groupId == activeGroup)
                 if (!pinned && !isActiveFrame) {
                     // Animation Assist: every other frame is hidden; when paused the
                     // neighbours are drawn as tinted onion skins instead.
@@ -2457,6 +2494,14 @@ void main() {
                 if (layer.isClipped) clipBase else layer.texture
             )
 
+            if (layer.maskFbo != 0) {
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, layer.maskTexture)
+                GLES30.glUniform1i(uBlendLayerMask, 3)
+                GLES30.glUniform1i(uBlendUseMask, 1)
+            } else {
+                GLES30.glUniform1i(uBlendUseMask, 0)
+            }
             GLES30.glUniform1i(uBlendMode, layer.blendMode.id)
             val primaryFade = if (blendPrimary && onionOn && layer.id == layers.activeLayerId) 0.8f else 1f
             if (layer.id == keyframeLayerId) {
@@ -3649,6 +3694,44 @@ void main() {
             compositeDirty = true
         }
     }
+
+    /** Layer groups (folders). */
+    fun setLayerGroup(layerId: Int, groupId: Int) {
+        if (layers.setGroup(layerId, groupId)) {
+            compositeDirty = true
+            notifyLayers()
+        }
+    }
+
+    fun setGroupVisible(groupId: Int, visible: Boolean) {
+        if (layers.setGroupVisible(groupId, visible)) {
+            compositeDirty = true
+            notifyLayers()
+        }
+    }
+
+    /** Adds a non-destructive mask to one layer. */
+    fun addLayerMask(layerId: Int) {
+        if (layers.addMask(layerId)) {
+            compositeDirty = true
+            notifyLayers()
+        }
+    }
+
+    fun removeLayerMask(layerId: Int) {
+        if (layers.removeMask(layerId)) {
+            if (maskEditLayerId == layerId) maskEditLayerId = -1
+            compositeDirty = true
+            notifyLayers()
+        }
+    }
+
+    /** Routes brush strokes into the layer's mask FBO (grayscale) while active. */
+    fun setMaskEditLayer(layerId: Int) {
+        maskEditLayerId = layerId
+    }
+
+    val isEditingMask: Boolean get() = maskEditLayerId != -1
 
     /** Pinned static background / foreground frames + the Blend Primary Frame option. */
     fun setAnimationPins(backgroundId: Int, foregroundId: Int, blend: Boolean) {

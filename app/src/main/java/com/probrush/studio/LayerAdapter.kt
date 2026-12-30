@@ -17,9 +17,17 @@ import android.widget.TextView
  */
 class LayerAdapter(private val context: Context) : BaseAdapter() {
 
+    private var allItems: List<LayerInfo> = emptyList()
     private var items: List<LayerInfo> = emptyList()
     private val thumbs = HashMap<Int, Bitmap>()
+    private val collapsedGroups = HashSet<Int>()
     private val inflater = LayoutInflater.from(context)
+
+    /** Group header tapped: collapse / expand the folder. */
+    var onGroupToggle: ((Int) -> Unit)? = null
+
+    /** Group header long-pressed: toggle the folder's visibility. */
+    var onGroupVisibility: ((Int, Boolean) -> Unit)? = null
 
     /** Row tapped (selects the layer and opens its quick options). */
     var onRowClick: ((LayerInfo) -> Unit)? = null
@@ -28,8 +36,33 @@ class LayerAdapter(private val context: Context) : BaseAdapter() {
     var onVisibilityChanged: ((LayerInfo, Boolean) -> Unit)? = null
 
     fun submit(list: List<LayerInfo>) {
-        items = list
+        allItems = list
+        rebuildVisible()
+    }
+
+    /** Hides the members of collapsed groups (the folder header row stays visible). */
+    private fun rebuildVisible() {
+        val out = ArrayList<LayerInfo>(allItems.size)
+        var lastGroup = -1
+        for (info in allItems) {
+            val g = info.groupId
+            if (g != 0) {
+                val firstOfGroup = g != lastGroup
+                lastGroup = g
+                if (!firstOfGroup && collapsedGroups.contains(g)) continue
+            } else {
+                lastGroup = -1
+            }
+            out.add(info)
+        }
+        items = out
         notifyDataSetChanged()
+    }
+
+    fun toggleGroup(groupId: Int) {
+        if (groupId == 0) return
+        if (!collapsedGroups.add(groupId)) collapsedGroups.remove(groupId)
+        rebuildVisible()
     }
 
     fun setThumbnail(layerId: Int, bitmap: Bitmap) {
@@ -51,6 +84,28 @@ class LayerAdapter(private val context: Context) : BaseAdapter() {
         val name = view.findViewById<TextView>(R.id.layerName)
         val infoText = view.findViewById<TextView>(R.id.layerInfo)
         val check = view.findViewById<CheckBox>(R.id.layerVisible)
+        val header = view.findViewById<TextView>(R.id.layerGroupHeader)
+
+        // Folder header: shown on the first row of a group.
+        val groupId = info.groupId
+        val firstOfGroup = groupId != 0 && (position == 0 || items[position - 1].groupId != groupId)
+        if (firstOfGroup) {
+            header.visibility = View.VISIBLE
+            val arrow = if (collapsedGroups.contains(groupId)) "\u25B8" else "\u25BE"
+            header.text = arrow + "  Group " + groupId + (if (!info.isVisible) "  (hidden)" else "")
+            header.setOnClickListener {
+                toggleGroup(groupId)
+                onGroupToggle?.invoke(groupId)
+            }
+            header.setOnLongClickListener {
+                onGroupVisibility?.invoke(groupId, !info.isVisible)
+                true
+            }
+        } else {
+            header.visibility = View.GONE
+            header.setOnClickListener(null)
+            header.setOnLongClickListener(null)
+        }
 
         view.isActivated = info.isActive
         name.text = info.name

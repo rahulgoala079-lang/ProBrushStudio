@@ -21,6 +21,7 @@ object BrushTextureKind {
     const val SMOKE = 16
     const val SCRIPT = 17
     const val MARKER = 18
+    const val CUSTOM = 99
 }
 
 /**
@@ -46,7 +47,10 @@ class BrushPreset(
     val taper: Float,
     val pressureSize: Float,
     val pressureOpacity: Float
-)
+) {
+    /** Imported / custom brushes carry their own 256x256 stamp bitmap. */
+    var stampBitmap: android.graphics.Bitmap? = null
+}
 
 /**
  * The 26 built-in Procreate-style brushes across six categories:
@@ -60,6 +64,7 @@ object BrushPresets {
     const val CALLIGRAPHY = "Calligraphy"
     const val AIRBRUSHING = "Airbrushing"
     const val LUMINANCE = "Luminance & FX"
+    const val CUSTOM = "Imported / Custom"
 
     val CATEGORIES: List<String> = listOf(
         SKETCHING, INKING, PAINTING, CALLIGRAPHY, AIRBRUSHING, LUMINANCE

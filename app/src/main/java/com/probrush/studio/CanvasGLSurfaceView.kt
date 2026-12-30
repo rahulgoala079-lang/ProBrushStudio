@@ -1059,6 +1059,42 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         requestRender()
     }
 
+    fun setLayerGroup(layerId: Int, groupId: Int) {
+        queueEvent {
+            renderer.setLayerGroup(layerId, groupId)
+            requestRender()
+        }
+        requestRender()
+    }
+
+    fun setGroupVisible(groupId: Int, visible: Boolean) {
+        queueEvent {
+            renderer.setGroupVisible(groupId, visible)
+            requestRender()
+        }
+        requestRender()
+    }
+
+    fun addLayerMask(layerId: Int) {
+        queueEvent {
+            renderer.addLayerMask(layerId)
+            requestRender()
+        }
+        requestRender()
+    }
+
+    fun removeLayerMask(layerId: Int) {
+        queueEvent {
+            renderer.removeLayerMask(layerId)
+            requestRender()
+        }
+        requestRender()
+    }
+
+    fun setMaskEditLayer(layerId: Int) {
+        queueEvent { renderer.setMaskEditLayer(layerId) }
+    }
+
     /** Applies the interpolated keyframe transform to one layer. */
     fun setKeyframeTransform(layerId: Int, tx: Float, ty: Float, scale: Float, rotation: Float, opacity: Float) {
         queueEvent { renderer.setKeyframeTransform(layerId, tx, ty, scale, rotation, opacity) }

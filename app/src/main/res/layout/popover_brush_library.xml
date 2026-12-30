@@ -36,15 +36,35 @@
             android:paddingTop="10dp"
             android:paddingRight="8dp">
 
-            <TextView
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:letterSpacing="0.16"
-                android:paddingLeft="2dp"
-                android:text="@string/brush_library_title"
-                android:textColor="@color/text_primary"
-                android:textSize="12sp"
-                android:textStyle="bold" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:letterSpacing="0.16"
+                    android:paddingLeft="2dp"
+                    android:text="@string/brush_library_title"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/brushAddButton"
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:background="@drawable/bg_pill"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="@string/brush_add_custom"
+                    android:textColor="@color/accent_bright"
+                    android:textSize="16sp" />
+            </LinearLayout>
 
             <ListView
                 android:id="@+id/brushList"

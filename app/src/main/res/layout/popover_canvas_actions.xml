@@ -102,6 +102,11 @@
         style="@style/PopoverRow"
         android:text="@string/anim_export_gif" />
 
+    <TextView
+        android:id="@+id/actionExportPsd"
+        style="@style/PopoverRow"
+        android:text="@string/action_export_psd" />
+
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"

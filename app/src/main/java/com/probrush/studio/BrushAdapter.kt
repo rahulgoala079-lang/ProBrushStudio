@@ -15,11 +15,24 @@ class BrushAdapter(private val context: Context) : BaseAdapter() {
 
     private var items: List<BrushPreset> = BrushPresets.byCategory(BrushPresets.SKETCHING)
     private var activeId: String = BrushPresets.DEFAULT.id
+    private var currentCategory: String = BrushPresets.SKETCHING
+    private var customBrushes: List<BrushPreset> = emptyList()
 
-    /** Filters the list to one of the six Procreate categories. */
+    /** Filters the list to one of the six Procreate categories or Imported / Custom. */
     fun setCategory(category: String) {
-        items = BrushPresets.byCategory(category)
+        currentCategory = category
+        items = if (category == BrushPresets.CUSTOM) customBrushes
+        else BrushPresets.byCategory(category)
         notifyDataSetChanged()
+    }
+
+    /** Replaces the Imported / Custom list (after a new brush is saved). */
+    fun setCustomBrushes(list: List<BrushPreset>) {
+        customBrushes = list
+        if (currentCategory == BrushPresets.CUSTOM) {
+            items = list
+            notifyDataSetChanged()
+        }
     }
     private val inflater = LayoutInflater.from(context)
 

@@ -122,6 +122,29 @@ class MainActivity : ComponentActivity() {
     // Animation Assist (Step 12)
     private val animation = AnimationManager()
     private val keyframes = KeyframeAnimator()
+    private val customBrushCreator by lazy { CustomBrushCreator(this) }
+    private var customStamp: android.graphics.Bitmap? = null
+    private var customStampRefresh: (() -> Unit)? = null
+    private var pendingStampCapture = false
+
+    private val customStampPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            Thread {
+                val bmp = try {
+                    contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+                } catch (e: Exception) {
+                    null
+                }
+                if (bmp != null) {
+                    val stamp = customBrushCreator.makeStamp(bmp)
+                    runOnUiThread {
+                        customStamp = stamp
+                        customStampRefresh?.invoke()
+                    }
+                }
+            }.start()
+        }
+    }
     private val animationExporter by lazy { AnimationExporter(this) }
     private lateinit var animationTimeline: View
     private lateinit var animPlayButton: TextView
@@ -141,6 +164,10 @@ class MainActivity : ComponentActivity() {
     private var animPlayDirection = 1
     private var animExporting = false
     private var animExportGif = false
+    private var pendingPsdExport = false
+    private var maskEditActive = false
+    private var nextGroupId = 1
+    private val psdExporter = PsdExporter()
     private var frameOptionsPopup: PopupWindow? = null
     private var animBlendToggle: TextView? = null
     private val textTool = TextToolManager()
@@ -389,6 +416,18 @@ class MainActivity : ComponentActivity() {
             if (animation.active) rebuildFrameStrip()
         }
         canvasView.onProjectCaptured = { layers, thumb, activeIndex ->
+            if (pendingPsdExport) {
+                pendingPsdExport = false
+                Thread { writePsd(layers) }.start()
+            }
+            if (pendingStampCapture) {
+                pendingStampCapture = false
+                val bmp = layers.getOrNull(activeIndex)?.bitmap ?: layers.lastOrNull()?.bitmap
+                if (bmp != null) {
+                    customStamp = customBrushCreator.makeStamp(bmp)
+                    customStampRefresh?.invoke()
+                }
+            }
             val name = projectName
             val w = canvasWidth
             val h = canvasHeight
@@ -732,6 +771,10 @@ class MainActivity : ComponentActivity() {
             popup.dismiss()
             exportGifAnimation()
         }
+        content.findViewById<TextView>(R.id.actionExportPsd).setOnClickListener {
+            popup.dismiss()
+            exportPsd()
+        }
         content.findViewById<TextView>(R.id.actionReference).text =
             (if (referenceVisible) "\u2713  " else "    ") + getString(R.string.action_reference)
         content.findViewById<TextView>(R.id.actionDrawingGuide).text =
@@ -896,9 +939,10 @@ class MainActivity : ComponentActivity() {
             R.drawable.ic_cat_paint,
             R.drawable.ic_cat_calligraphy,
             R.drawable.ic_cat_airbrush,
-            R.drawable.ic_cat_fx
+            R.drawable.ic_cat_fx,
+            R.drawable.ic_cat_custom
         )
-        val categories = BrushPresets.CATEGORIES
+        val categories = BrushPresets.CATEGORIES + BrushPresets.CUSTOM
         val tabs = ArrayList<TextView>()
         var selectedCategory = activePreset.category
         for (i in categories.indices) {
@@ -922,13 +966,21 @@ class MainActivity : ComponentActivity() {
                 selectedCategory = categories[i]
                 for (t in tabs) t.isSelected = false
                 view.isSelected = true
-                adapter.setCategory(selectedCategory)
+                adapter.setCustomBrushes(customBrushCreator.list())
+        adapter.setCategory(selectedCategory)
+        content.findViewById<TextView>(R.id.brushAddButton).setOnClickListener {
+            showCustomBrushCreator(adapter, list)
+        }
                 list.setSelection(0)
             }
             tabs.add(tab)
             column.addView(tab)
         }
+        adapter.setCustomBrushes(customBrushCreator.list())
         adapter.setCategory(selectedCategory)
+        content.findViewById<TextView>(R.id.brushAddButton).setOnClickListener {
+            showCustomBrushCreator(adapter, list)
+        }
 
         fun syncSliders() {
             val brush = canvasView.brush
@@ -1764,6 +1816,142 @@ class MainActivity : ComponentActivity() {
     }
 
     // =====================================================================
+    // Layered PSD export (pure Kotlin PsdExporter)
+    // =====================================================================
+
+    private fun exportPsd() {
+        if (pendingPsdExport) return
+        pendingPsdExport = true
+        Toast.makeText(this, R.string.psd_exporting, Toast.LENGTH_SHORT).show()
+        canvasView.requestProjectCapture()
+    }
+
+    private fun writePsd(layers: List<LayerSaveData>) {
+        val w = canvasWidth
+        val h = canvasHeight
+        var uri: android.net.Uri? = null
+        try {
+            val psdLayers = ArrayList<PsdExporter.PsdLayer>()
+            for (l in layers) {
+                val bmp = l.bitmap
+                if (bmp.width != w || bmp.height != h) continue
+                val pixels = IntArray(w * h)
+                bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+                psdLayers.add(
+                    PsdExporter.PsdLayer(
+                        name = l.name,
+                        pixels = pixels,
+                        opacity = (l.opacity * 255f).roundToInt().coerceIn(0, 255),
+                        visible = l.visible,
+                        blendKey = PsdExporter.blendKeyFor(l.blendId)
+                    )
+                )
+            }
+            // Flattened composite: alpha-over the layers bottom to top.
+            val composite = IntArray(w * h)
+            for (l in psdLayers) {
+                val src = l.pixels
+                for (i in 0 until w * h) {
+                    val s = src[i]
+                    val sa = ((s ushr 24) and 0xFF) / 255f
+                    if (sa <= 0f) continue
+                    val d = composite[i]
+                    val da = ((d ushr 24) and 0xFF) / 255f
+                    val outA = sa + da * (1f - sa)
+                    if (outA <= 0f) continue
+                    val sr = ((s ushr 16) and 0xFF) * sa
+                    val sg = ((s ushr 8) and 0xFF) * sa
+                    val sb = (s and 0xFF) * sa
+                    val dr = ((d ushr 16) and 0xFF) * da * (1f - sa)
+                    val dg = ((d ushr 8) and 0xFF) * da * (1f - sa)
+                    val db = (d and 0xFF) * da * (1f - sa)
+                    val or = ((sr + dr) / outA).toInt().coerceIn(0, 255)
+                    val og = ((sg + dg) / outA).toInt().coerceIn(0, 255)
+                    val ob = ((sb + db) / outA).toInt().coerceIn(0, 255)
+                    val oa = (outA * 255f).toInt().coerceIn(0, 255)
+                    composite[i] = (oa shl 24) or (or shl 16) or (og shl 8) or ob
+                }
+            }
+            val file = java.io.File(cacheDir, "probrush_export.psd")
+            java.io.FileOutputStream(file).use { out ->
+                psdExporter.write(out, w, h, psdLayers, composite)
+            }
+            uri = savePsdToDocuments(file)
+        } catch (e: Exception) {
+            uri = null
+        }
+        val result = uri
+        runOnUiThread {
+            if (result == null) {
+                Toast.makeText(this, R.string.psd_export_failed, Toast.LENGTH_SHORT).show()
+            } else {
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.action_export_psd)
+                    .setMessage(R.string.psd_exported)
+                    .setPositiveButton(R.string.export_share) { _, _ -> sharePsd(result) }
+                    .setNegativeButton(R.string.dialog_close, null)
+                    .show()
+            }
+        }
+    }
+
+    private fun savePsdToDocuments(file: java.io.File): android.net.Uri? {
+        val name = "ProBrushStudio_" + System.currentTimeMillis() + ".psd"
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
+                    put(android.provider.MediaStore.Downloads.MIME_TYPE, "image/vnd.adobe.photoshop")
+                    put(
+                        android.provider.MediaStore.Downloads.RELATIVE_PATH,
+                        android.os.Environment.DIRECTORY_DOCUMENTS + "/ProBrushStudio"
+                    )
+                    put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val resolver = contentResolver
+                val uri = resolver.insert(
+                    android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values
+                ) ?: return null
+                resolver.openOutputStream(uri)?.use { out ->
+                    file.inputStream().use { it.copyTo(out) }
+                }
+                values.clear()
+                values.put(android.provider.MediaStore.Downloads.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                uri
+            } else {
+                val dir = java.io.File(
+                    android.os.Environment.getExternalStoragePublicDirectory(
+                        android.os.Environment.DIRECTORY_DOCUMENTS
+                    ),
+                    "ProBrushStudio"
+                )
+                if (!dir.exists() && !dir.mkdirs()) return null
+                val target = java.io.File(dir, name)
+                file.inputStream().use { input ->
+                    java.io.FileOutputStream(target).use { input.copyTo(it) }
+                }
+                android.net.Uri.fromFile(target)
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun sharePsd(uri: android.net.Uri) {
+        try {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/vnd.adobe.photoshop"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, "Share PSD"))
+        } catch (e: Exception) {
+            // ignore
+        }
+    }
+
+    // =====================================================================
     // 3D PBR painting mode
     // =====================================================================
 
@@ -1888,6 +2076,137 @@ class MainActivity : ComponentActivity() {
         popup.setOnDismissListener { pbrMaterialPopup = null }
         popup.showAsDropDown(findViewById(R.id.pbrMaterialButton), 0, (4f * density).toInt())
         pbrMaterialPopup = popup
+    }
+
+    // =====================================================================
+    // Custom PNG stamp brush creator
+    // =====================================================================
+
+    private fun showCustomBrushCreator(adapter: BrushAdapter, list: ListView) {
+        val content = layoutInflater.inflate(R.layout.dialog_custom_brush, null)
+        val nameEdit = content.findViewById<EditText>(R.id.cbName)
+        val grainSpinner = content.findViewById<Spinner>(R.id.cbGrain)
+        grainSpinner.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_item, CustomBrushCreator.GRAIN_NAMES
+        )
+        val spacingSeek = content.findViewById<SeekBar>(R.id.cbSpacing)
+        val scatterSeek = content.findViewById<SeekBar>(R.id.cbScatter)
+        val jitterSeek = content.findViewById<SeekBar>(R.id.cbJitter)
+        val streamlineSeek = content.findViewById<SeekBar>(R.id.cbStreamline)
+        val taperSeek = content.findViewById<SeekBar>(R.id.cbTaper)
+        val spacingLabel = content.findViewById<TextView>(R.id.cbSpacingLabel)
+        val scatterLabel = content.findViewById<TextView>(R.id.cbScatterLabel)
+        val jitterLabel = content.findViewById<TextView>(R.id.cbJitterLabel)
+        val streamlineLabel = content.findViewById<TextView>(R.id.cbStreamlineLabel)
+        val taperLabel = content.findViewById<TextView>(R.id.cbTaperLabel)
+        val preview = content.findViewById<BrushStrokePreview>(R.id.cbPreview)
+        content.findViewById<TextView>(R.id.cbGrainLabel).text =
+            getString(R.string.brush_grain_label)
+
+        spacingSeek.progress = 8
+        scatterSeek.progress = 10
+        jitterSeek.progress = 30
+        streamlineSeek.progress = 20
+        taperSeek.progress = 50
+        customStamp = null
+
+        fun buildPreset(): BrushPreset {
+            val preset = BrushPreset(
+                id = "custom-preview",
+                name = nameEdit.text.toString().ifBlank { "Custom Brush" },
+                category = BrushPresets.CUSTOM,
+                textureKind = BrushTextureKind.CUSTOM,
+                size = 44f,
+                opacity = 1f,
+                flow = 0.9f,
+                spacing = spacingSeek.progress / 100f,
+                hardness = 0.8f,
+                scatter = scatterSeek.progress / 100f,
+                angle = 0f,
+                rotationJitter = jitterSeek.progress / 100f,
+                grain = 0.4f,
+                wetEdge = 0f,
+                streamline = streamlineSeek.progress / 100f,
+                taper = taperSeek.progress / 100f,
+                pressureSize = 0.4f,
+                pressureOpacity = 0.3f
+            )
+            preset.stampBitmap = customStamp
+            return preset
+        }
+
+        fun refresh() {
+            spacingLabel.text = getString(R.string.brush_custom_spacing) + "  " +
+                spacingSeek.progress + "%"
+            scatterLabel.text = getString(R.string.brush_custom_scatter) + "  " +
+                scatterSeek.progress + "%"
+            jitterLabel.text = getString(R.string.brush_custom_jitter) + "  " +
+                (jitterSeek.progress * 3.6f).roundToInt() + "\u00B0"
+            streamlineLabel.text = getString(R.string.brush_custom_streamline) + "  " +
+                streamlineSeek.progress + "%"
+            taperLabel.text = getString(R.string.brush_custom_taper) + "  " +
+                taperSeek.progress + "%"
+            preview.preset = buildPreset()
+            preview.invalidate()
+        }
+
+        customStampRefresh = { refresh() }
+        refresh()
+
+        content.findViewById<TextView>(R.id.cbImport).setOnClickListener {
+            customStampPicker.launch("image/*")
+        }
+        content.findViewById<TextView>(R.id.cbSelection).setOnClickListener {
+            pendingStampCapture = true
+            canvasView.requestProjectCapture()
+        }
+        for (seek in arrayOf(spacingSeek, scatterSeek, jitterSeek, streamlineSeek, taperSeek)) {
+            seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    refresh()
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(R.string.brush_custom_title)
+            .setView(content)
+            .setPositiveButton(R.string.brush_custom_save) { _, _ ->
+                val stamp = customStamp
+                if (stamp == null) {
+                    Toast.makeText(this, R.string.brush_custom_need_stamp, Toast.LENGTH_SHORT).show()
+                } else {
+                    val saved = customBrushCreator.save(
+                        nameEdit.text.toString(),
+                        stamp,
+                        grainSpinner.selectedItemPosition,
+                        spacingSeek.progress / 100f,
+                        scatterSeek.progress / 100f,
+                        jitterSeek.progress / 100f,
+                        streamlineSeek.progress / 100f,
+                        taperSeek.progress / 100f
+                    )
+                    if (saved != null) {
+                        adapter.setCustomBrushes(customBrushCreator.list())
+                        adapter.setCategory(BrushPresets.CUSTOM)
+                        list.setSelection(0)
+                        Toast.makeText(this, R.string.brush_custom_saved, Toast.LENGTH_SHORT).show()
+                        applyPreset(saved)
+                    }
+                }
+            }
+            .setNegativeButton(R.string.dialog_cancel) { _, _ ->
+                customStampRefresh = null
+                customStamp = null
+            }
+            .setOnCancelListener {
+                customStampRefresh = null
+                customStamp = null
+            }
+            .show()
     }
 
     // =====================================================================
@@ -3005,6 +3324,9 @@ class MainActivity : ComponentActivity() {
         closeDrawerButton.setOnClickListener { closeDrawer() }
         drawerScrim.setOnClickListener { closeDrawer() }
 
+        layerAdapter.onGroupVisibility = { gid, visible ->
+            canvasView.setGroupVisible(gid, visible)
+        }
         canvasView.onLayersChanged = { list ->
             layerAdapter.submit(list)
             currentLayers = list
@@ -3126,6 +3448,44 @@ class MainActivity : ComponentActivity() {
         clippingCheck.isChecked = info.isClipped
         clippingCheck.setOnCheckedChangeListener { _, checked ->
             canvasView.setLayerClipped(layerId, checked)
+        }
+
+        val groupButton = content.findViewById<TextView>(R.id.layerGroupButton)
+        groupButton.setOnClickListener {
+            // Group this layer with the paint layer directly below it.
+            val list = currentLayers
+            val index = list.indexOfFirst { it.id == layerId }
+            val below = if (index >= 0 && index + 1 < list.size) list[index + 1] else null
+            if (below != null && !below.isBackground) {
+                val gid = if (below.groupId != 0) below.groupId else nextGroupId++
+                canvasView.setLayerGroup(layerId, gid)
+                canvasView.setLayerGroup(below.id, gid)
+                groupButton.text = "Group " + gid
+            }
+        }
+
+        val maskButton = content.findViewById<TextView>(R.id.layerMaskButton)
+        val maskPaintButton = content.findViewById<TextView>(R.id.layerMaskPaintButton)
+        maskButton.text = getString(
+            if (info.hasMask) R.string.layer_remove_mask else R.string.layer_add_mask
+        )
+        maskPaintButton.visibility = if (info.hasMask) View.VISIBLE else View.GONE
+        maskButton.setOnClickListener {
+            if (info.hasMask) {
+                canvasView.removeLayerMask(layerId)
+                canvasView.setMaskEditLayer(-1)
+                maskButton.text = getString(R.string.layer_add_mask)
+                maskPaintButton.visibility = View.GONE
+            } else {
+                canvasView.addLayerMask(layerId)
+                maskButton.text = getString(R.string.layer_remove_mask)
+                maskPaintButton.visibility = View.VISIBLE
+            }
+        }
+        maskPaintButton.setOnClickListener {
+            maskEditActive = !maskEditActive
+            canvasView.setMaskEditLayer(if (maskEditActive) layerId else -1)
+            maskPaintButton.isSelected = maskEditActive
         }
 
         val dialog = AlertDialog.Builder(this)
