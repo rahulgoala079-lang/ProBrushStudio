@@ -1,8 +1,7 @@
 package com.probrush.studio
 
-import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Intent
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -12,34 +11,28 @@ import android.opengl.GLES20
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
-import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.BaseAdapter
+import android.view.Window
+import android.view.WindowManager
 import android.widget.EditText
 import android.widget.GridView
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import kotlin.math.max
-import kotlin.math.min
 
 /**
- * Procreate-style gallery: a 2-column grid of saved artworks with thumbnails, title,
- * canvas size and last-modified time; long-press for Duplicate / Share PNG / Rename /
- * Delete and a "+" popover with canvas presets (Square, Screen, 4K, A4, Custom).
+ * Procreate-style gallery: a crisp header with the glowing blue + button, a 2-column
+ * grid of elevated artwork cards and spring-animated glassmorphic context menus
+ * (Duplicate / Share PNG / Rename / Delete) instead of the old grey AlertDialogs.
  */
 class GalleryActivity : ComponentActivity() {
 
     private lateinit var storage: ProjectStorageManager
-    private lateinit var adapter: ProjectAdapter
+    private lateinit var adapter: GalleryAdapter
     private lateinit var grid: GridView
     private lateinit var emptyView: TextView
     private val exportManager by lazy { ExportManager(this) }
@@ -51,7 +44,9 @@ class GalleryActivity : ComponentActivity() {
 
         grid = findViewById(R.id.projectGrid)
         emptyView = findViewById(R.id.galleryEmpty)
-        adapter = ProjectAdapter()
+        adapter = GalleryAdapter(this, storage)
+        adapter.onOpen = { info -> openProject(info) }
+        adapter.onMore = { info, _ -> showProjectMenu(info) }
         grid.adapter = adapter
         grid.setOnItemClickListener { _, _, position, _ ->
             adapter.getItem(position)?.let { openProject(it) }
@@ -61,7 +56,19 @@ class GalleryActivity : ComponentActivity() {
             true
         }
 
-        findViewById<TextView>(R.id.galleryAddButton).setOnClickListener { showNewCanvasMenu() }
+        val addButton = findViewById<TextView>(R.id.galleryAddButton)
+        addButton.setOnClickListener {
+            ProcreateSpringAnimator.release(it)
+            showNewCanvasMenu()
+        }
+        addButton.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> ProcreateSpringAnimator.press(v)
+                android.view.MotionEvent.ACTION_UP,
+                android.view.MotionEvent.ACTION_CANCEL -> ProcreateSpringAnimator.release(v)
+            }
+            false
+        }
         seedFirstLaunchProject()
 
         // Gallery is the single root: Back exits the app straight away.
@@ -110,23 +117,62 @@ class GalleryActivity : ComponentActivity() {
         intent.putExtra(MainActivity.EXTRA_WIDTH, info.width)
         intent.putExtra(MainActivity.EXTRA_HEIGHT, info.height)
         startActivity(intent)
+        applyOpenTransition()
+    }
+
+    /** Smooth fade-zoom transition into the canvas. */
+    private fun applyOpenTransition() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(
+                OVERRIDE_TRANSITION_OPEN, android.R.anim.fade_in, android.R.anim.fade_out
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        }
+    }
+
+    // ---------------------------------------------------------------- glass dialogs
+
+    /** Shows [content] inside a transparent, dimmed, spring-animated dialog. */
+    private fun showGlassDialog(content: View): Dialog {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setContentView(content)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.setDimAmount(0.5f)                    // #80000000 backdrop
+        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        dialog.window?.setLayout(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        dialog.setOnShowListener {
+            content.post {
+                ProcreateSpringAnimator.popIn(
+                    content, content.width / 2f, content.height / 2f
+                )
+            }
+        }
+        dialog.show()
+        return dialog
     }
 
     // ---------------------------------------------------------------- new canvas
 
     private fun showNewCanvasMenu() {
-        val content = layoutInflater.inflate(R.layout.popover_new_canvas, null)
+        val content = layoutInflater.inflate(R.layout.dialog_new_canvas, null)
         val density = resources.displayMetrics.density
-        val popup = PopupWindow(content, (252f * density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT, true)
+        val popup = PopupWindow(
+            content, (272f * density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT, true
+        )
         popup.isOutsideTouchable = true
         popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        popup.elevation = 14f * density
+        popup.elevation = 16f * density
 
         val presets = listOf(
-            Triple(R.id.presetSquare, "Square", 2048 to 2048),
-            Triple(R.id.presetScreen, "Screen Size", 1080 to 2400),
-            Triple(R.id.preset4k, "4K Ultra HD", 3840 to 2160),
-            Triple(R.id.presetA4, "A4 Print", 2480 to 3508)
+            Triple(R.id.newCanvasScreen, "Screen Size", 1080 to 2400),
+            Triple(R.id.newCanvasSquare, "Square", 2048 to 2048),
+            Triple(R.id.newCanvas4k, "4K Ultra HD", 3840 to 2160),
+            Triple(R.id.newCanvasA4, "A4 Print", 2480 to 3508)
         )
         for ((id, name, size) in presets) {
             content.findViewById<TextView>(id).setOnClickListener {
@@ -134,41 +180,126 @@ class GalleryActivity : ComponentActivity() {
                 createAndOpen(name, size.first, size.second)
             }
         }
-        content.findViewById<TextView>(R.id.presetCustom).setOnClickListener {
+        content.findViewById<TextView>(R.id.newCanvasCustom).setOnClickListener {
             popup.dismiss()
             showCustomSizeDialog()
         }
-        popup.showAsDropDown(findViewById(R.id.galleryAddButton), 0, (6f * density).toInt())
+        popup.showAsDropDown(findViewById(R.id.galleryAddButton), -(180f * density).toInt(), (8f * density).toInt())
+        content.post {
+            ProcreateSpringAnimator.popIn(
+                content, content.width.toFloat(), 0f
+            )
+        }
     }
 
     private fun showCustomSizeDialog() {
         val maxSize = maxTextureSize().coerceAtMost(4096)
-        val widthEdit = EditText(this).apply {
-            hint = "Width"
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setText("2048")
+        val density = resources.displayMetrics.density
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setBackgroundResource(R.drawable.bg_glass_card)
+        box.setPadding(
+            (18f * density).toInt(), (18f * density).toInt(),
+            (18f * density).toInt(), (16f * density).toInt()
+        )
+
+        val title = TextView(this)
+        title.text = getString(R.string.gallery_custom_size)
+        title.setTextColor(Color.parseColor("#FFF5F5F7"))
+        title.textSize = 16f
+        title.setTypeface(title.typeface, android.graphics.Typeface.BOLD)
+        box.addView(title)
+
+        val widthEdit = EditText(this)
+        widthEdit.hint = "Width"
+        widthEdit.inputType = InputType.TYPE_CLASS_NUMBER
+        widthEdit.setText("2048")
+        widthEdit.setTextColor(Color.parseColor("#FFF5F5F7"))
+        widthEdit.setHintTextColor(Color.parseColor("#FF8E8E93"))
+        widthEdit.setBackgroundResource(R.drawable.bg_input_round)
+        val wlp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, (46f * density).toInt()
+        )
+        wlp.topMargin = (12f * density).toInt()
+        widthEdit.layoutParams = wlp
+        widthEdit.setPadding((14f * density).toInt(), 0, (14f * density).toInt(), 0)
+        box.addView(widthEdit)
+
+        val heightEdit = EditText(this)
+        heightEdit.hint = "Height"
+        heightEdit.inputType = InputType.TYPE_CLASS_NUMBER
+        heightEdit.setText("2048")
+        heightEdit.setTextColor(Color.parseColor("#FFF5F5F7"))
+        heightEdit.setHintTextColor(Color.parseColor("#FF8E8E93"))
+        heightEdit.setBackgroundResource(R.drawable.bg_input_round)
+        val hlp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, (46f * density).toInt()
+        )
+        hlp.topMargin = (10f * density).toInt()
+        heightEdit.layoutParams = hlp
+        heightEdit.setPadding((14f * density).toInt(), 0, (14f * density).toInt(), 0)
+        box.addView(heightEdit)
+
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = android.view.Gravity.END
+        val rlp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        rlp.topMargin = (14f * density).toInt()
+        row.layoutParams = rlp
+        box.addView(row)
+
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setContentView(box)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.setDimAmount(0.5f)
+        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        dialog.window?.setLayout((280f * density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+
+        val cancel = TextView(this)
+        cancel.text = getString(R.string.dialog_cancel)
+        cancel.setTextColor(Color.parseColor("#FFF5F5F7"))
+        cancel.textSize = 13f
+        cancel.gravity = android.view.Gravity.CENTER
+        cancel.setBackgroundResource(R.drawable.bg_pill_dark)
+        cancel.setPadding(
+            (18f * density).toInt(), 0, (18f * density).toInt(), 0
+        )
+        cancel.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, (36f * density).toInt()
+        )
+        cancel.setOnClickListener { dialog.dismiss() }
+        row.addView(cancel)
+
+        val create = TextView(this)
+        create.text = getString(R.string.gallery_custom_confirm)
+        create.setTextColor(Color.WHITE)
+        create.textSize = 13f
+        create.setTypeface(create.typeface, android.graphics.Typeface.BOLD)
+        create.gravity = android.view.Gravity.CENTER
+        create.setBackgroundResource(R.drawable.bg_pill_blue)
+        create.setPadding(
+            (22f * density).toInt(), 0, (22f * density).toInt(), 0
+        )
+        val clp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, (36f * density).toInt()
+        )
+        clp.leftMargin = (8f * density).toInt()
+        create.layoutParams = clp
+        create.setOnClickListener {
+            val w = (widthEdit.text.toString().toIntOrNull() ?: 2048).coerceIn(64, maxSize)
+            val h = (heightEdit.text.toString().toIntOrNull() ?: 2048).coerceIn(64, maxSize)
+            dialog.dismiss()
+            createAndOpen("Custom", w, h)
         }
-        val heightEdit = EditText(this).apply {
-            hint = "Height"
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setText("2048")
+        row.addView(create)
+
+        dialog.setOnShowListener {
+            box.post { ProcreateSpringAnimator.popIn(box, box.width / 2f, box.height / 2f) }
         }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 16, 48, 0)
-            addView(widthEdit)
-            addView(heightEdit)
-        }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.gallery_custom_size)
-            .setView(box)
-            .setPositiveButton(R.string.dialog_ok) { _, _ ->
-                val w = (widthEdit.text.toString().toIntOrNull() ?: 2048).coerceIn(64, maxSize)
-                val h = (heightEdit.text.toString().toIntOrNull() ?: 2048).coerceIn(64, maxSize)
-                createAndOpen("Custom", w, h)
-            }
-            .setNegativeButton(R.string.dialog_cancel, null)
-            .show()
+        dialog.show()
     }
 
     private fun createAndOpen(name: String, width: Int, height: Int) {
@@ -178,6 +309,7 @@ class GalleryActivity : ComponentActivity() {
         intent.putExtra(MainActivity.EXTRA_WIDTH, width)
         intent.putExtra(MainActivity.EXTRA_HEIGHT, height)
         startActivity(intent)
+        applyOpenTransition()
     }
 
     /** Queries GL_MAX_TEXTURE_SIZE on a throwaway EGL context (falls back to 4096). */
@@ -217,55 +349,62 @@ class GalleryActivity : ComponentActivity() {
 
     // ---------------------------------------------------------------- card actions
 
+    /** Glassmorphic floating context menu (replaces the old grey AlertDialog). */
     private fun showProjectMenu(info: ProjectStorageManager.ProjectInfo) {
-        val items = arrayOf(
-            getString(R.string.gallery_duplicate),
-            getString(R.string.gallery_share_png),
-            getString(R.string.gallery_rename),
-            getString(R.string.gallery_delete)
-        )
-        AlertDialog.Builder(this)
-            .setTitle(info.name)
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> {
-                        storage.duplicateProject(info.id)
-                        reload()
-                    }
-                    1 -> sharePng(info)
-                    2 -> showRenameDialog(info)
-                    3 -> confirmDelete(info)
-                }
-            }
-            .show()
+        val content = layoutInflater.inflate(R.layout.dialog_gallery_actions, null)
+        content.findViewById<TextView>(R.id.actionsTitle).text = info.name
+        val dialog = showGlassDialog(content)
+
+        content.findViewById<TextView>(R.id.actionDuplicate).setOnClickListener {
+            dialog.dismiss()
+            storage.duplicateProject(info.id)
+            reload()
+        }
+        content.findViewById<TextView>(R.id.actionShare).setOnClickListener {
+            dialog.dismiss()
+            sharePng(info)
+        }
+        content.findViewById<TextView>(R.id.actionRename).setOnClickListener {
+            dialog.dismiss()
+            showRenameDialog(info)
+        }
+        content.findViewById<TextView>(R.id.actionDelete).setOnClickListener {
+            dialog.dismiss()
+            confirmDelete(info)
+        }
     }
 
     private fun showRenameDialog(info: ProjectStorageManager.ProjectInfo) {
-        val edit = EditText(this).apply { setText(info.name) }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.gallery_rename)
-            .setView(edit)
-            .setPositiveButton(R.string.dialog_ok) { _, _ ->
-                val name = edit.text.toString().trim()
-                if (name.isNotEmpty()) {
-                    storage.renameProject(info.id, name)
-                    reload()
-                }
+        val content = layoutInflater.inflate(R.layout.dialog_rename_artwork, null)
+        val edit = content.findViewById<EditText>(R.id.renameInput)
+        edit.setText(info.name)
+        edit.setSelection(edit.text.length)
+        val dialog = showGlassDialog(content)
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        edit.requestFocus()
+
+        content.findViewById<TextView>(R.id.renameCancel).setOnClickListener { dialog.dismiss() }
+        content.findViewById<TextView>(R.id.renameSave).setOnClickListener {
+            val name = edit.text.toString().trim()
+            if (name.isNotEmpty()) {
+                storage.renameProject(info.id, name)
+                reload()
             }
-            .setNegativeButton(R.string.dialog_cancel, null)
-            .show()
+            dialog.dismiss()
+        }
     }
 
     private fun confirmDelete(info: ProjectStorageManager.ProjectInfo) {
-        AlertDialog.Builder(this)
-            .setTitle(R.string.gallery_delete)
-            .setMessage(getString(R.string.gallery_delete_confirm, info.name))
-            .setPositiveButton(R.string.gallery_delete) { _, _ ->
-                storage.deleteProject(info.id)
-                reload()
-            }
-            .setNegativeButton(R.string.dialog_cancel, null)
-            .show()
+        val content = layoutInflater.inflate(R.layout.dialog_delete_confirm, null)
+        content.findViewById<TextView>(R.id.deleteMessage).text =
+            getString(R.string.gallery_delete_confirm, info.name)
+        val dialog = showGlassDialog(content)
+        content.findViewById<TextView>(R.id.deleteCancel).setOnClickListener { dialog.dismiss() }
+        content.findViewById<TextView>(R.id.deleteConfirm).setOnClickListener {
+            dialog.dismiss()
+            storage.deleteProject(info.id)
+            reload()
+        }
     }
 
     private fun sharePng(info: ProjectStorageManager.ProjectInfo) {
@@ -287,43 +426,5 @@ class GalleryActivity : ComponentActivity() {
                 }
             }
         }.start()
-    }
-
-    // ---------------------------------------------------------------- adapter
-
-    private inner class ProjectAdapter : BaseAdapter() {
-
-        private var items: List<ProjectStorageManager.ProjectInfo> = emptyList()
-        private val thumbs = HashMap<String, Bitmap?>()
-        private val dateFormat = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
-
-        fun submit(list: List<ProjectStorageManager.ProjectInfo>) {
-            items = list
-            thumbs.clear()          // thumbnails may have just been re-saved
-            notifyDataSetChanged()
-        }
-
-        override fun getCount(): Int = items.size
-        override fun getItem(position: Int): ProjectStorageManager.ProjectInfo? = items[position]
-        override fun getItemId(position: Int): Long = items[position].id.hashCode().toLong()
-
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
-            val view = convertView ?: LayoutInflater.from(this@GalleryActivity)
-                .inflate(R.layout.item_project, parent, false)
-            val info = items[position]
-            val thumb = view.findViewById<ImageView>(R.id.projectThumb)
-            val name = view.findViewById<TextView>(R.id.projectName)
-            val meta = view.findViewById<TextView>(R.id.projectMeta)
-
-            val bmp = thumbs.getOrPut(info.id) {
-                BitmapFactory.decodeFile(storage.thumbFile(info.id).absolutePath)
-            }
-            if (bmp != null) thumb.setImageBitmap(bmp) else thumb.setImageDrawable(null)
-            name.text = info.name
-            meta.text = info.width.toString() + " × " + info.height + " px · " +
-                dateFormat.format(Date(info.modified))
-            name.setOnClickListener { showRenameDialog(info) }
-            return view
-        }
     }
 }

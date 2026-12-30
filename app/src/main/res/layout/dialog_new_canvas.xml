@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="272dp"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_glass_card"
+    android:orientation="vertical"
+    android:paddingTop="16dp"
+    android:paddingBottom="10dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingLeft="18dp"
+        android:paddingRight="18dp"
+        android:text="@string/gallery_new_canvas"
+        android:textColor="#FFF5F5F7"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/newCanvasScreen"
+        style="@style/GalleryActionRow"
+        android:text="@string/gallery_preset_screen_full" />
+
+    <TextView
+        android:id="@+id/newCanvasSquare"
+        style="@style/GalleryActionRow"
+        android:text="@string/gallery_preset_square_full" />
+
+    <TextView
+        android:id="@+id/newCanvas4k"
+        style="@style/GalleryActionRow"
+        android:text="@string/gallery_preset_4k_full" />
+
+    <TextView
+        android:id="@+id/newCanvasA4"
+        style="@style/GalleryActionRow"
+        android:text="@string/gallery_preset_a4_full" />
+
+    <TextView
+        android:id="@+id/newCanvasCustom"
+        style="@style/GalleryActionRow"
+        android:text="@string/gallery_preset_custom_full"
+        android:textColor="#FF0A84FF" />
+</LinearLayout>

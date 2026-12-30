@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="260dp"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_glass_card"
+    android:orientation="vertical"
+    android:paddingTop="14dp"
+    android:paddingBottom="8dp">
+
+    <TextView
+        android:id="@+id/actionsTitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:paddingLeft="18dp"
+        android:paddingRight="18dp"
+        android:textColor="#FFF5F5F7"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginLeft="14dp"
+        android:layout_marginTop="10dp"
+        android:layout_marginRight="14dp"
+        android:background="#FF2C2C2E" />
+
+    <TextView
+        android:id="@+id/actionDuplicate"
+        style="@style/GalleryActionRow"
+        android:drawableStart="@drawable/ic_gallery_copy"
+        android:text="@string/gallery_duplicate" />
+
+    <TextView
+        android:id="@+id/actionShare"
+        style="@style/GalleryActionRow"
+        android:drawableStart="@drawable/ic_gallery_share"
+        android:text="@string/gallery_share_png" />
+
+    <TextView
+        android:id="@+id/actionRename"
+        style="@style/GalleryActionRow"
+        android:drawableStart="@drawable/ic_gallery_rename"
+        android:text="@string/gallery_rename" />
+
+    <TextView
+        android:id="@+id/actionDelete"
+        style="@style/GalleryActionRow"
+        android:drawableStart="@drawable/ic_gallery_delete"
+        android:text="@string/gallery_delete"
+        android:textColor="#FFFF453A" />
+</LinearLayout>
