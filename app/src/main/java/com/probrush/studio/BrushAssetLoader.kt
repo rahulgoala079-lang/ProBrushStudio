@@ -7,7 +7,7 @@ import java.io.File
 
 /**
  * Loads the bundled 512x512 grayscale brush assets from `assets/brushes/`:
- * `shapes/*.png` (stamp alpha) and `grains/*.png` (seamless paper / canvas grain).
+ * `shapes/<name>.png` (stamp alpha) and `grains/<name>.png` (seamless paper grain).
  * Any PNG dropped into those folders becomes selectable automatically.
  */
 class BrushAssetLoader(private val context: Context) {
