@@ -1279,6 +1279,11 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
             brush.size = savedStrokeSize
             savedStrokeSize = -1f
         }
+        // Catch up the remaining pull-string distance so the stroke ends under the finger.
+        val tail = stabilizer.finish(lastDrawX, lastDrawY)
+        for (i in 0 until tail.size / 2) {
+            interpolator.addPoint(tail[i * 2], tail[i * 2 + 1], lastDrawPressure)
+        }
         interpolator.end()
         queueEvent { renderer.endStroke() }
         onStrokeEnd?.invoke()
@@ -1291,6 +1296,12 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
 
     /** Dynamic brush scaling: keeps the stroke width constant in screen pixels. */
     var dynamicBrushScale = false
+
+    // ---- 3-stage live stabilizer --------------------------------------------------
+    private val stabilizer = StrokeStabilizer()
+    private var lastDrawX = 0f
+    private var lastDrawY = 0f
+    private var lastDrawPressure = 0.9f
 
     // ---- Drawing Assist: magnetic stroke snap to the active guide -----------------
     var assistEnabled = false
@@ -1361,6 +1372,16 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         camera.screenToCanvas(downX, downY, canvasPoint)
         assistOriginX = canvasPoint[0]
         assistOriginY = canvasPoint[1]
+        // 3-stage live stabilizer: motion filter + pull-string + window smoothing.
+        val level = brush.stabilizerLevel.coerceIn(0f, 1f)
+        stabilizer.motionFilter = if (level <= 0.001f) 0f else maxOf(level, brush.motionFilter)
+        stabilizer.ropeRadius = level * 28f * resources.displayMetrics.density /
+            camera.zoom.coerceAtLeast(0.05f)
+        stabilizer.windowSmooth = 0.55f
+        stabilizer.begin(canvasPoint[0], canvasPoint[1], downTime)
+        lastDrawX = canvasPoint[0]
+        lastDrawY = canvasPoint[1]
+        lastDrawPressure = downPressure
         if (dynamicBrushScale) {
             savedStrokeSize = brush.size
             brush.size = brush.size / camera.zoom.coerceAtLeast(0.05f)
@@ -1391,8 +1412,12 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
             val pressure = resolvePressure(toolType, event.getHistoricalPressure(i), sx, sy, time)
             camera.screenToCanvas(sx, sy, canvasPoint)
             snapAssist(canvasPoint[0], canvasPoint[1], assistOut)
-            interpolator.addPoint(assistOut[0], assistOut[1], pressure)
-            recordStrokePoint(assistOut[0], assistOut[1])
+            val st = stabilizer.process(assistOut[0], assistOut[1], time)
+            interpolator.addPoint(st[0], st[1], pressure)
+            recordStrokePoint(st[0], st[1])
+            lastDrawX = st[0]
+            lastDrawY = st[1]
+            lastDrawPressure = pressure
         }
 
         val sx = event.x
@@ -1400,8 +1425,12 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         val pressure = resolvePressure(toolType, event.pressure, sx, sy, event.eventTime)
         camera.screenToCanvas(sx, sy, canvasPoint)
         snapAssist(canvasPoint[0], canvasPoint[1], assistOut)
-        interpolator.addPoint(assistOut[0], assistOut[1], pressure)
-        recordStrokePoint(assistOut[0], assistOut[1])
+        val st = stabilizer.process(assistOut[0], assistOut[1], event.eventTime)
+        interpolator.addPoint(st[0], st[1], pressure)
+        recordStrokePoint(st[0], st[1])
+        lastDrawX = st[0]
+        lastDrawY = st[1]
+        lastDrawPressure = pressure
 
         // QuickShape: a 400 ms hold at the end of the stroke snaps the geometry.
         removeCallbacks(quickShapeRunnable)

@@ -97,6 +97,12 @@ class BrushSettings {
     /** Custom stamp bitmap for [BrushTextureKind.CUSTOM] brushes. */
     @Volatile var customStamp: android.graphics.Bitmap? = null
 
+    /** Live motion filter baseline of the active brush (stage 1), 0..1. */
+    @Volatile var motionFilter: Float = 0.35f
+
+    /** Live stabilizer level from the HUD button: 0 off, 0.35 soft, 0.70 inking, 0.95 max. */
+    @Volatile var stabilizerLevel: Float = 0.35f
+
     /** Wet Mix: blends the canvas colour under the tip into the brush colour (0..1). */
     @Volatile var dilution: Float = 0f
 
@@ -129,6 +135,7 @@ class BrushSettings {
         customStamp = preset.stampBitmap
         assetShape = preset.assetShape
         assetGrain = preset.assetGrain
+        motionFilter = preset.motionFilter
     }
 }
 

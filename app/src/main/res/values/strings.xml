@@ -137,6 +137,12 @@
     <string name="page_add">+ New Page</string>
     <string name="brush_add_custom">+</string>
     <string name="brush_tab_tune">Tune</string>
+    <string name="action_stabilizer">Stabilizer</string>
+    <string name="stab_off">Off (0%) — Raw immediate input</string>
+    <string name="stab_soft">Soft (35%) — Natural sketching</string>
+    <string name="stab_inking">Inking (70%) — Crisp lineart</string>
+    <string name="stab_max">Max Calligraphy (95%)</string>
+    <string name="stab_fine">Fine tune</string>
     <string name="color_tab_disc">Disc</string>
     <string name="fullscreen_hint">Full Screen — 4-Finger Tap to Exit</string>
     <string name="fullscreen_restore">⤢</string>

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="252dp"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_popover_menu"
+    android:orientation="vertical"
+    android:paddingLeft="14dp"
+    android:paddingTop="8dp"
+    android:paddingRight="14dp"
+    android:paddingBottom="10dp">
+
+    <TextView
+        android:id="@+id/stabilizerOff"
+        style="@style/PopoverRow"
+        android:text="@string/stab_off" />
+
+    <TextView
+        android:id="@+id/stabilizerSoft"
+        style="@style/PopoverRow"
+        android:text="@string/stab_soft" />
+
+    <TextView
+        android:id="@+id/stabilizerInking"
+        style="@style/PopoverRow"
+        android:text="@string/stab_inking" />
+
+    <TextView
+        android:id="@+id/stabilizerMax"
+        style="@style/PopoverRow"
+        android:text="@string/stab_max" />
+
+    <TextView
+        android:id="@+id/stabilizerFineLabel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:textColor="@color/text_dim"
+        android:textSize="10sp" />
+
+    <SeekBar
+        android:id="@+id/stabilizerSeek"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:max="100" />
+</LinearLayout>

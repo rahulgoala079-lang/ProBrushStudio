@@ -140,6 +140,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var pageStripRow: LinearLayout
     private var pageAssistActive = false
     private var prefsPopup: PopupWindow? = null
+    private var stabilizerPopup: PopupWindow? = null
     private var leftHanded = false
     private var flipCanvas = false
     private var fullScreen = false
@@ -417,6 +418,9 @@ class MainActivity : ComponentActivity() {
         transformModeDistort = findViewById(R.id.transformModeDistort)
         transformModeWarp = findViewById(R.id.transformModeWarp)
         wireCurvesAndFilters()
+        findViewById<ImageView>(R.id.stabilizerButton).setOnClickListener {
+            showStabilizerPopover()
+        }
 
         cropOverlay = findViewById(R.id.cropOverlay)
         cropBar = findViewById(R.id.cropBar)
@@ -664,6 +668,11 @@ class MainActivity : ComponentActivity() {
         }
         if (quickMenu.visibility == View.VISIBLE) {
             quickMenu.dismiss()
+            return true
+        }
+        val stab = stabilizerPopup
+        if (stab != null && stab.isShowing) {
+            stab.dismiss()
             return true
         }
         val prefs = prefsPopup
@@ -2259,6 +2268,64 @@ class MainActivity : ComponentActivity() {
         popup.setOnDismissListener { pbrMaterialPopup = null }
         popup.showAsDropDown(findViewById(R.id.pbrMaterialButton), 0, (4f * density).toInt())
         pbrMaterialPopup = popup
+    }
+
+    // =====================================================================
+    // Live stabilizer HUD control (Off / Soft / Inking / Max + fine tune)
+    // =====================================================================
+
+    private fun showStabilizerPopover() {
+        stabilizerPopup?.dismiss()
+        val content = layoutInflater.inflate(R.layout.popover_stabilizer, null)
+        val off = content.findViewById<TextView>(R.id.stabilizerOff)
+        val soft = content.findViewById<TextView>(R.id.stabilizerSoft)
+        val inking = content.findViewById<TextView>(R.id.stabilizerInking)
+        val max = content.findViewById<TextView>(R.id.stabilizerMax)
+        val fineLabel = content.findViewById<TextView>(R.id.stabilizerFineLabel)
+        val seek = content.findViewById<SeekBar>(R.id.stabilizerSeek)
+
+        fun refresh() {
+            val level = canvasView.brush.stabilizerLevel
+            fineLabel.text = getString(R.string.stab_fine) + "  " +
+                (level * 100f).roundToInt() + "%"
+            off.isSelected = level <= 0.001f
+            soft.isSelected = level > 0.001f && level < 0.55f
+            inking.isSelected = level >= 0.55f && level < 0.85f
+            max.isSelected = level >= 0.85f
+        }
+
+        seek.progress = (canvasView.brush.stabilizerLevel * 100f).roundToInt().coerceIn(0, 100)
+        refresh()
+
+        fun setLevel(level: Float) {
+            canvasView.brush.stabilizerLevel = level.coerceIn(0f, 1f)
+            seek.progress = (canvasView.brush.stabilizerLevel * 100f).roundToInt()
+            refresh()
+        }
+        off.setOnClickListener { setLevel(0f) }
+        soft.setOnClickListener { setLevel(0.35f) }
+        inking.setOnClickListener { setLevel(0.70f) }
+        max.setOnClickListener { setLevel(0.95f) }
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                canvasView.brush.stabilizerLevel = progress / 100f
+                refresh()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+
+        val density = resources.displayMetrics.density
+        val popup = PopupWindow(content, (252f * density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT, true)
+        popup.isOutsideTouchable = true
+        popup.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        popup.elevation = 14f * density
+        popup.setOnDismissListener { stabilizerPopup = null }
+        val anchor = findViewById<View>(R.id.stabilizerButton)
+        popup.showAsDropDown(anchor, -(180f * density).toInt(), (6f * density).toInt())
+        animatePopoverIn(content, anchor)
+        stabilizerPopup = popup
     }
 
     // =====================================================================

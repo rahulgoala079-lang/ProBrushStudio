@@ -112,6 +112,12 @@
 
             <!-- Right group (12dp between items) -->
             <ImageView
+                android:id="@+id/stabilizerButton"
+                style="@style/ToolIcon"
+                android:contentDescription="@string/action_stabilizer"
+                android:src="@drawable/ic_stabilizer" />
+
+            <ImageView
                 android:id="@+id/brushLibraryButton"
                 style="@style/ToolIcon"
                 android:layout_marginStart="6dp"

@@ -54,6 +54,9 @@ class BrushPreset(
     /** Optional bundled asset names (assets/brushes/shapes|grains) for this brush. */
     var assetShape: String? = null
     var assetGrain: String? = null
+
+    /** Default live motion filter (stage 1) for this brush: 0.35, or 0.75 inking/calligraphy. */
+    var motionFilter: Float = 0.35f
 }
 
 /**
@@ -267,6 +270,13 @@ object BrushPresets {
             taper = 0.20f, pressureSize = 0.35f, pressureOpacity = 0.70f
         )
     )
+
+    /** Inking and Calligraphy brushes get a stronger 75% motion filter out of the box. */
+    init {
+        for (p in ALL) {
+            if (p.category == INKING || p.category == CALLIGRAPHY) p.motionFilter = 0.75f
+        }
+    }
 
     fun byCategory(category: String): List<BrushPreset> = ALL.filter { it.category == category }
 
