@@ -42,6 +42,7 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `SymmetryManager.kt` | Symmetry mode, mirror transforms and the guide-line geometry |
 | `SelectionManager.kt` | Selection polygon, bounds, transform state and hit testing |
 | `SelectionOverlayView.kt` | Marching ants, transform bounding box, 8 handles + rotation handle |
+| `AdjustmentManager.kt` | Live HSB / colour-balance parameter state for the adjustment preview |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
 | `ProSlider.kt` | Vertical Procreate slider (tapered thumb) for size and opacity |
@@ -127,6 +128,24 @@ instances (mirrored or rotated about the canvas centre) before the single instan
 draw call, so all copies render together. The guide lines are a screen-space overlay
 (`#8038BDF8`, drawn with a tiny line shader over the viewport) — they never touch the
 layer FBOs or the exported PNG.
+
+## Colour adjustments (Step 7, part 1)
+
+The Adjustments (magic wand) icon opens a popover with **Hue, Saturation, Brightness**,
+**Color Balance** and two disabled "coming soon" rows (Gaussian Blur, Bloom).
+
+Picking one starts a non-destructive session: the active layer is cloned into
+`adjSourceTex` and an undo entry is pushed. Every slider move re-renders the
+`ADJUST_FRAGMENT_SHADER` (`#version 300 es`) from that untouched source into the layer:
+un-premultiply → RGB↔HSV → hue shift (`±180°`), saturation (`0–200%`), brightness
+(`±100%`) → additive colour balance (cyan/red, magenta/green, yellow/blue) →
+re-premultiply, with fully transparent pixels left at zero so no dark fringes appear.
+
+The bottom capsule shows the three sliders with live readouts, a **Before** toggle
+(swaps the preview back to the original source), **Reset**, **✕ Cancel** (restores the
+snapshot and drops the undo entry) and **✓ Apply** (bakes the preview, undo restores
+the original). The toolbar and sidebar hide while adjusting and the canvas ignores
+touches; Back cancels the adjustment.
 
 ## Selection & Transform
 
