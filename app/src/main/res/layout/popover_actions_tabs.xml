@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="320dp"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_popover_obsidian"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="8dp"
+        android:paddingTop="8dp"
+        android:paddingRight="8dp">
+
+        <TextView
+            android:id="@+id/actionsTabAdd"
+            style="@style/ActionTab"
+            android:text="@string/actions_tab_add" />
+
+        <TextView
+            android:id="@+id/actionsTabCanvas"
+            style="@style/ActionTab"
+            android:text="@string/actions_tab_canvas" />
+
+        <TextView
+            android:id="@+id/actionsTabShare"
+            style="@style/ActionTab"
+            android:text="@string/actions_tab_share" />
+
+        <TextView
+            android:id="@+id/actionsTabVideo"
+            style="@style/ActionTab"
+            android:text="@string/actions_tab_video" />
+
+        <TextView
+            android:id="@+id/actionsTabPrefs"
+            style="@style/ActionTab"
+            android:text="@string/actions_tab_prefs" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:overScrollMode="never"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/actionsContent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingLeft="10dp"
+            android:paddingTop="4dp"
+            android:paddingRight="10dp"
+            android:paddingBottom="12dp" />
+    </ScrollView>
+</LinearLayout>

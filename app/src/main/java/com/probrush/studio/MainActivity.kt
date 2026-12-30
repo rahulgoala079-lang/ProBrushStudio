@@ -205,6 +205,7 @@ class MainActivity : ComponentActivity() {
     private var animExporting = false
     private var animExportGif = false
     private var pendingPsdExport = false
+    private var pendingShareExport = 0
     private var maskEditActive = false
     private var nextGroupId = 1
 
@@ -436,6 +437,7 @@ class MainActivity : ComponentActivity() {
         transformModeDistort = findViewById(R.id.transformModeDistort)
         transformModeWarp = findViewById(R.id.transformModeWarp)
         wireCurvesAndFilters()
+        canvasView.onTextToolRequest = { startTextTool() }
         wireCameraTrack()
         wireMangaStudio()
         findViewById<ImageView>(R.id.rotateButton).setOnClickListener {
@@ -489,6 +491,26 @@ class MainActivity : ComponentActivity() {
             if (pendingPsdExport) {
                 pendingPsdExport = false
                 Thread { writePsd(layers) }.start()
+            }
+            if (pendingShareExport != 0) {
+                val mode = pendingShareExport
+                pendingShareExport = 0
+                val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+                Thread {
+                    when (mode) {
+                        1 -> flattenLayers(layers)?.let { bmp ->
+                            exportManager.saveJpeg(bmp, "ProBrush-$stamp.jpg")
+                        }
+                        2 -> flattenLayers(layers)?.let { bmp ->
+                            writePdf(listOf(bmp), "ProBrush-$stamp.pdf")
+                        }
+                        3 -> writePdf(layers.filter { it.visible }.map { it.bitmap }, "ProBrush-Layers-$stamp.pdf")
+                        else -> writePngZip(layers, "ProBrush-Layers-$stamp.zip")
+                    }
+                    if (mode == 1) {
+                        runOnUiThread { Toast.makeText(this, R.string.pref_export_done, Toast.LENGTH_SHORT).show() }
+                    }
+                }.start()
             }
             if (pendingStampCapture) {
                 pendingStampCapture = false
@@ -806,141 +828,309 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Wrench popover: Export PNG, Export Transparent PNG, Reset Canvas View. */
+    /** Procreate 5-tab Actions popover: Add | Canvas | Share | Video | Prefs. */
     private fun showCanvasActionsPopover() {
-        val content = layoutInflater.inflate(R.layout.popover_canvas_actions, null)
+        actionsPopup?.dismiss()
+        val content = layoutInflater.inflate(R.layout.popover_actions_tabs, null)
+        val box = content.findViewById<LinearLayout>(R.id.actionsContent)
         val density = resources.displayMetrics.density
-        val popupWidth = (252f * density).toInt()
-        val popup = PopupWindow(content, popupWidth, ViewGroup.LayoutParams.WRAP_CONTENT, true)
-        popup.isOutsideTouchable = true
-        popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        popup.elevation = 14f * density
-
-        content.findViewById<TextView>(R.id.actionExportPng).setOnClickListener {
-            popup.dismiss()
-            canvasView.requestExport(false)
-        }
-        content.findViewById<TextView>(R.id.actionExportTransparent).setOnClickListener {
-            popup.dismiss()
-            canvasView.requestExport(true)
-        }
-        content.findViewById<TextView>(R.id.actionResetView).setOnClickListener {
-            popup.dismiss()
-            canvasView.resetView()
-        }
-        content.findViewById<TextView>(R.id.actionInsertPhoto).setOnClickListener {
-            popup.dismiss()
-            photoPicker.launch("image/*")
-        }
-        content.findViewById<TextView>(R.id.actionReference).setOnClickListener {
-            popup.dismiss()
-            toggleReferenceWindow()
-        }
-        content.findViewById<TextView>(R.id.actionDrawingGuide).setOnClickListener {
-            popup.dismiss()
-            toggleDrawingGuide()
-        }
-        content.findViewById<TextView>(R.id.actionEditGuide).setOnClickListener {
-            popup.dismiss()
-            openGuideEditor()
-        }
-        content.findViewById<TextView>(R.id.actionAddText).setOnClickListener {
-            popup.dismiss()
-            startTextTool()
-        }
-        content.findViewById<TextView>(R.id.actionAnimationAssist).setOnClickListener {
-            popup.dismiss()
-            toggleAnimationAssist()
-        }
-        content.findViewById<TextView>(R.id.actionRotateScreen).setOnClickListener {
-            popup.dismiss()
-            toggleScreenOrientation()
-        }
-        content.findViewById<TextView>(R.id.actionMangaStudio).setOnClickListener {
-            popup.dismiss()
-            openMangaStudio()
-        }
-        content.findViewById<TextView>(R.id.actionCropResize).setOnClickListener {
-            popup.dismiss()
-            startCrop()
-        }
-        content.findViewById<TextView>(R.id.actionPageAssist).setOnClickListener {
-            popup.dismiss()
-            togglePageAssist()
-        }
-        content.findViewById<TextView>(R.id.actionPrefs).setOnClickListener {
-            popup.dismiss()
-            showPrefsPopover()
-        }
-        content.findViewById<TextView>(R.id.actionImportObj).setOnClickListener {
-            popup.dismiss()
-            objPicker.launch("*/*")
-        }
-        content.findViewById<TextView>(R.id.actionSample3d).setOnClickListener {
-            popup.dismiss()
-            enter3dMode(ObjModelLoader.buildSampleSphere())
-        }
-        content.findViewById<TextView>(R.id.actionTextureSheet).setOnClickListener {
-            popup.dismiss()
-            if (!pbrMode) enter3dMode(ObjModelLoader.buildSampleSphere())
-            model3dViewer.showTextureSheet = !model3dViewer.showTextureSheet
-        }
-        content.findViewById<TextView>(R.id.actionAnimationAssist).text =
-            (if (animation.active) "\u2713  " else "    ") +
-                getString(R.string.action_animation_assist)
-        content.findViewById<TextView>(R.id.actionTimeLapseReplay).setOnClickListener {
-            popup.dismiss()
-            showTimeLapseReplay()
-        }
-        content.findViewById<TextView>(R.id.actionTimeLapseExport).setOnClickListener {
-            popup.dismiss()
-            exportTimeLapse()
-        }
-        content.findViewById<TextView>(R.id.actionExportGif).setOnClickListener {
-            popup.dismiss()
-            exportGifAnimation()
-        }
-        content.findViewById<TextView>(R.id.actionExportPsd).setOnClickListener {
-            popup.dismiss()
-            exportPsd()
-        }
-        content.findViewById<TextView>(R.id.actionReference).text =
-            (if (referenceVisible) "\u2713  " else "    ") + getString(R.string.action_reference)
-        content.findViewById<TextView>(R.id.actionDrawingGuide).text =
-            (if (guideOverlay.type != GuideType.NONE) "\u2713  " else "    ") +
-                getString(R.string.action_drawing_guide)
-
-        val symmetryRows = listOf(
-            R.id.symmetryOff to SymmetryMode.OFF,
-            R.id.symmetryVertical to SymmetryMode.VERTICAL,
-            R.id.symmetryHorizontal to SymmetryMode.HORIZONTAL,
-            R.id.symmetryQuadrant to SymmetryMode.QUADRANT,
-            R.id.symmetryRadial to SymmetryMode.RADIAL
-        )
         val activeColor = getColor(R.color.accent_bright)
         val idleColor = getColor(R.color.text_primary)
 
-        fun refreshSymmetry() {
-            for ((id, mode) in symmetryRows) {
-                val row = content.findViewById<TextView>(id)
-                val selected = mode == symmetryMode
-                row.text = if (selected) "✓  " + mode.label else "    " + mode.label
-                row.setTextColor(if (selected) activeColor else idleColor)
+        fun addRow(label: String, checked: Boolean = false, action: () -> Unit): TextView {
+            val row = TextView(this)
+            row.text = label
+            row.textSize = 13f
+            row.setTextColor(if (checked) activeColor else idleColor)
+            row.gravity = android.view.Gravity.CENTER_VERTICAL
+            row.setPadding(
+                (12f * density).toInt(), 0, (12f * density).toInt(), 0
+            )
+            row.setBackgroundResource(R.drawable.bg_anim_pill)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, (38f * density).toInt()
+            )
+            lp.topMargin = (6f * density).toInt()
+            row.layoutParams = lp
+            row.isClickable = true
+            row.setOnClickListener {
+                tick(it)
+                action()
+            }
+            box.addView(row)
+            return row
+        }
+
+        fun addSliderRow(min: Int, max: Int, value: Int, onChange: (Int) -> Unit) {
+            val seek = SeekBar(this)
+            seek.max = max - min
+            seek.progress = (value - min).coerceIn(0, max - min)
+            seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    onChange(progress + min)
+                }
+
+                override fun onStartTrackingTouch(bar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(bar: SeekBar?) = Unit
+            })
+            box.addView(seek)
+        }
+
+        fun addLabel(label: String) {
+            val tv = TextView(this)
+            tv.text = label
+            tv.textSize = 10f
+            tv.letterSpacing = 0.14f
+            tv.setTextColor(getColor(R.color.text_dim))
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.topMargin = (10f * density).toInt()
+            tv.layoutParams = lp
+            box.addView(tv)
+        }
+
+        fun buildAdd() {
+            box.removeAllViews()
+            addRow(getString(R.string.action_insert_photo)) { photoPicker.launch("image/*") }
+            addRow(getString(R.string.action_add_text)) { canvasView.addTextAt() }
+            addLabel("CLIPBOARD")
+            addRow(getString(R.string.actions_cut)) { canvasView.cutSelection() }
+            addRow(getString(R.string.actions_copy)) { canvasView.duplicateSelection() }
+            addRow(getString(R.string.actions_paste)) { canvasView.applySelection() }
+        }
+
+        fun buildCanvas() {
+            box.removeAllViews()
+            addRow(getString(R.string.action_crop_resize)) { startCrop() }
+            addRow(
+                (if (animation.active) "\u2713  " else "    ") +
+                    getString(R.string.action_animation_assist)
+            ) { toggleAnimationAssist() }
+            addRow(getString(R.string.action_page_assist)) { togglePageAssist() }
+            addRow(
+                (if (guideOverlay.type != GuideType.NONE) "\u2713  " else "    ") +
+                    getString(R.string.action_drawing_guide)
+            ) { toggleDrawingGuide() }
+            addRow(getString(R.string.action_edit_guide)) { openGuideEditor() }
+            addRow(
+                (if (referenceVisible) "\u2713  " else "    ") +
+                    getString(R.string.action_reference)
+            ) { toggleReferenceWindow() }
+            addRow(getString(R.string.action_sample_3d)) { enter3dMode(ObjModelLoader.buildSampleSphere()) }
+            addRow(getString(R.string.action_manga_studio)) { openMangaStudio() }
+            addRow(getString(R.string.action_flip_canvas_h)) { setCanvasFlip(!flipCanvas) }
+            addRow(getString(R.string.action_rotate_screen_full)) { toggleScreenOrientation() }
+            addRow(getString(R.string.action_reset_view)) { canvasView.resetView() }
+        }
+
+        fun buildShare() {
+            box.removeAllViews()
+            addLabel(getString(R.string.share_image))
+            addRow(getString(R.string.action_export_psd)) { exportPsd() }
+            addRow(getString(R.string.share_pdf)) { exportPdfShare() }
+            addRow(getString(R.string.share_jpeg)) { exportJpegShare() }
+            addRow(getString(R.string.share_png_hd)) { canvasView.requestExport(false) }
+            addRow(getString(R.string.action_export_transparent)) { canvasView.requestExport(true) }
+            addLabel(getString(R.string.share_layers))
+            addRow(getString(R.string.share_multipage_pdf)) { exportMultiPagePdf() }
+            addRow(getString(R.string.share_png_zip)) { exportPngZip() }
+            addRow(getString(R.string.anim_export_gif)) { exportGifAnimation() }
+            addRow(getString(R.string.anim_export_mp4)) { exportAnimation() }
+        }
+
+        fun buildVideo() {
+            box.removeAllViews()
+            addRow(getString(R.string.action_timelapse_replay)) { showTimeLapseReplay() }
+            addRow(getString(R.string.action_timelapse_export)) { exportTimeLapse() }
+        }
+
+        fun buildPrefs() {
+            box.removeAllViews()
+            addRow(
+                (if (lightInterface) "\u2713  " else "    ") + getString(R.string.pref_light_interface)
+            ) { setLightInterface(!lightInterface) }
+            addRow(
+                (if (rightHanded) "\u2713  " else "    ") + getString(R.string.pref_right_hand)
+            ) { setRightHanded(!rightHanded) }
+            addRow(
+                (if (canvasView.brushCursor) "\u2713  " else "    ") + getString(R.string.pref_brush_cursor)
+            ) { canvasView.brushCursor = !canvasView.brushCursor }
+            addRow(
+                (if (canvasView.dynamicBrushScale) "\u2713  " else "    ") +
+                    getString(R.string.pref_dynamic_scaling)
+            ) { setDynamicBrushScale(!canvasView.dynamicBrushScale) }
+            addLabel(getString(R.string.pref_undo_delay))
+            addSliderRow(5, 75, (rapidUndoDelay * 10f).toInt()) { v ->
+                rapidUndoDelay = v / 10f
+            }
+            addLabel(getString(R.string.pref_selection_mask))
+            addSliderRow(0, 100, (selectionMaskVisibility * 100f).toInt()) { v ->
+                selectionMaskVisibility = v / 100f
             }
         }
 
-        for ((id, mode) in symmetryRows) {
-            content.findViewById<TextView>(id).setOnClickListener {
-                symmetryMode = mode
-                canvasView.setSymmetry(mode)
-                refreshSymmetry()
+        fun selectTab(index: Int) {
+            val tabs = intArrayOf(
+                R.id.actionsTabAdd, R.id.actionsTabCanvas, R.id.actionsTabShare,
+                R.id.actionsTabVideo, R.id.actionsTabPrefs
+            )
+            for (i in tabs.indices) {
+                content.findViewById<TextView>(tabs[i]).isSelected = i == index
+            }
+            when (index) {
+                0 -> buildAdd()
+                1 -> buildCanvas()
+                2 -> buildShare()
+                3 -> buildVideo()
+                else -> buildPrefs()
             }
         }
-        refreshSymmetry()
+        content.findViewById<TextView>(R.id.actionsTabAdd).setOnClickListener { selectTab(0) }
+        content.findViewById<TextView>(R.id.actionsTabCanvas).setOnClickListener { selectTab(1) }
+        content.findViewById<TextView>(R.id.actionsTabShare).setOnClickListener { selectTab(2) }
+        content.findViewById<TextView>(R.id.actionsTabVideo).setOnClickListener { selectTab(3) }
+        content.findViewById<TextView>(R.id.actionsTabPrefs).setOnClickListener { selectTab(4) }
+        selectTab(1)
 
+        val popup = PopupWindow(
+            content, (320f * density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT, true
+        )
+        popup.isOutsideTouchable = true
+        popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        popup.elevation = 14f * density
+        popup.setOnDismissListener { actionsPopup = null }
         popup.showAsDropDown(canvasActionsButton, 0, (6f * density).toInt())
         animatePopoverIn(content, canvasActionsButton)
-        popup.setOnDismissListener { actionsPopup = null }
         actionsPopup = popup
+    }
+
+    // ---- Actions popover prefs ------------------------------------------------
+    private var lightInterface = false
+    private var rightHanded = false
+    private var rapidUndoDelay = 0.65f
+    private var selectionMaskVisibility = 0.25f
+
+    private fun setLightInterface(on: Boolean) {
+        lightInterface = on
+        val root = findViewById<View>(android.R.id.content)
+        val bg = if (on) Color.parseColor("#FFF2F2F7") else Color.parseColor("#FF121214")
+        val text = if (on) Color.parseColor("#FF1C1C1E") else Color.parseColor("#FFF5F5F7")
+        root.setBackgroundColor(bg)
+        for (id in intArrayOf(R.id.topBar, R.id.sideBar)) {
+            val v = findViewById<View>(id)
+            v?.setBackgroundColor(if (on) Color.parseColor("#F2F2F2F7".toInt(16)) else Color.parseColor("#F21C1C1E"))
+            if (v is android.view.ViewGroup) {
+                for (i in 0 until v.childCount) {
+                    val child = v.getChildAt(i)
+                    if (child is TextView) child.setTextColor(text)
+                }
+            }
+        }
+        Toast.makeText(
+            this, if (on) "Light Interface" else "Dark Interface", Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun setRightHanded(on: Boolean) {
+        rightHanded = on
+        val bar = findViewById<View>(R.id.sideBar) ?: return
+        val lp = bar.layoutParams as? android.widget.FrameLayout.LayoutParams ?: return
+        lp.gravity = (if (on) android.view.Gravity.END else android.view.Gravity.START) or
+            android.view.Gravity.CENTER_VERTICAL
+        bar.layoutParams = lp
+    }
+
+    private fun setDynamicBrushScale(on: Boolean) {
+        canvasView.dynamicBrushScale = on
+    }
+
+    // ---- Share tab exports (JPEG / PDF / multi-page PDF / PNG ZIP) --------------
+
+    private fun flattenLayers(layers: List<LayerSaveData>): Bitmap? {
+        if (layers.isEmpty()) return null
+        val w = layers.maxOf { it.bitmap.width }.coerceAtLeast(1)
+        val h = layers.maxOf { it.bitmap.height }.coerceAtLeast(1)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(out)
+        c.drawColor(Color.WHITE)
+        for (l in layers) {
+            if (!l.visible) continue
+            c.drawBitmap(l.bitmap, 0f, 0f, null)
+        }
+        return out
+    }
+
+    private fun exportJpegShare() {
+        if (pendingShareExport != 0) return
+        pendingShareExport = 1
+        canvasView.requestProjectCapture()
+    }
+
+    private fun exportPdfShare() {
+        if (pendingShareExport != 0) return
+        pendingShareExport = 2
+        canvasView.requestProjectCapture()
+    }
+
+    private fun exportMultiPagePdf() {
+        if (pendingShareExport != 0) return
+        pendingShareExport = 3
+        canvasView.requestProjectCapture()
+    }
+
+    private fun exportPngZip() {
+        if (pendingShareExport != 0) return
+        pendingShareExport = 4
+        canvasView.requestProjectCapture()
+    }
+
+    /** Writes a one-page PDF of [bitmap] and shares it. */
+    private fun writePdf(pages: List<Bitmap>, name: String) {
+        try {
+            val doc = android.graphics.pdf.PdfDocument()
+            for ((i, bmp) in pages.withIndex()) {
+                val pageInfo = android.graphics.pdf.PdfDocument.PageInfo.Builder(
+                    bmp.width.coerceAtLeast(1), bmp.height.coerceAtLeast(1), i + 1
+                ).create()
+                val page = doc.startPage(pageInfo)
+                page.canvas.drawBitmap(bmp, 0f, 0f, null)
+                doc.finishPage(page)
+            }
+            val out = java.io.ByteArrayOutputStream()
+            doc.writeTo(out)
+            doc.close()
+            val uri = exportManager.saveBytes(out.toByteArray(), name, "application/pdf")
+            runOnUiThread {
+                if (uri == null) Toast.makeText(this, R.string.pref_export_failed, Toast.LENGTH_SHORT).show()
+                else Toast.makeText(this, R.string.pref_export_done, Toast.LENGTH_SHORT).show()
+            }
+        } catch (e: Exception) {
+            runOnUiThread { Toast.makeText(this, R.string.pref_export_failed, Toast.LENGTH_SHORT).show() }
+        }
+    }
+
+    /** Zips every visible layer as its own PNG file. */
+    private fun writePngZip(layers: List<LayerSaveData>, name: String) {
+        try {
+            val out = java.io.ByteArrayOutputStream()
+            java.util.zip.ZipOutputStream(out).use { zip ->
+                for ((i, l) in layers.withIndex()) {
+                    if (!l.visible) continue
+                    val entry = java.util.zip.ZipEntry("layer_${i + 1}.png")
+                    zip.putNextEntry(entry)
+                    l.bitmap.compress(Bitmap.CompressFormat.PNG, 100, zip)
+                    zip.closeEntry()
+                }
+            }
+            val uri = exportManager.saveBytes(out.toByteArray(), name, "application/zip")
+            runOnUiThread {
+                if (uri == null) Toast.makeText(this, R.string.pref_export_failed, Toast.LENGTH_SHORT).show()
+                else Toast.makeText(this, R.string.pref_export_done, Toast.LENGTH_SHORT).show()
+            }
+        } catch (e: Exception) {
+            runOnUiThread { Toast.makeText(this, R.string.pref_export_failed, Toast.LENGTH_SHORT).show() }
+        }
     }
 
     private fun showInfoDialog(titleRes: Int, messageRes: Int) {

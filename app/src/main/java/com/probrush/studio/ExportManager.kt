@@ -33,6 +33,66 @@ class ExportManager(private val context: Context) {
         }
     }
 
+    /** Writes [bitmap] as a 95% quality JPEG. */
+    fun saveJpeg(bitmap: Bitmap, displayName: String): Uri? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(
+                    MediaStore.Images.Media.RELATIVE_PATH,
+                    Environment.DIRECTORY_PICTURES + File.separator + FOLDER
+                )
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: return null
+            try {
+                resolver.openOutputStream(uri)?.use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)
+                }
+                resolver.update(uri, ContentValues().apply {
+                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                }, null, null)
+                uri
+            } catch (e: Exception) {
+                null
+            }
+        } else {
+            saveLegacy(bitmap, displayName)
+        }
+    }
+
+    /** Writes arbitrary bytes (PDF / ZIP) to Downloads on Q+, app storage otherwise. */
+    fun saveBytes(bytes: ByteArray, displayName: String, mime: String): Uri? {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = context.contentResolver
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: return null
+                resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                resolver.update(uri, ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }, null, null)
+                uri
+            } else {
+                val dir = context.getExternalFilesDir(null) ?: context.filesDir
+                val file = File(dir, displayName)
+                file.writeBytes(bytes)
+                Uri.fromFile(file)
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     private fun saveScoped(bitmap: Bitmap, displayName: String): Uri? {
         val resolver = context.contentResolver
         val values = ContentValues().apply {

@@ -1148,6 +1148,15 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         queueEvent { renderer.setMaskEditLayer(layerId) }
     }
 
+    /** Actions ▸ Add ▸ Add Text: starts the typography text tool. */
+    fun addTextAt() {
+        // The text tool lives in MainActivity; route through the existing callback.
+        onTextToolRequest?.invoke()
+    }
+
+    /** Set by MainActivity so the view can ask it to open the text tool. */
+    var onTextToolRequest: (() -> Unit)? = null
+
     /** Animated camera track state pushed to the renderer for live playback/export. */
     fun setCameraTrack(active: Boolean, zoom: Float, panX: Float, panY: Float, rotDeg: Float) {
         queueEvent { renderer.setCameraTrack(active, zoom, panX, panY, rotDeg) }
@@ -1328,6 +1337,9 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
 
     /** Dynamic brush scaling: keeps the stroke width constant in screen pixels. */
     var dynamicBrushScale = false
+
+    /** Prefs: live circular brush cursor outline (stored flag). */
+    var brushCursor = false
 
     // ---- 3-stage live stabilizer --------------------------------------------------
     private val stabilizer = StrokeStabilizer()

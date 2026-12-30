@@ -325,7 +325,7 @@ object BrushPresets {
             grain = 0f, streamline = 0.25f, taper = 0.05f,
             pressureSize = 0.10f, pressureOpacity = 0.10f
         )
-    ) + specialtyPresets() + specialtyPresets2() + classicPresets()
+    ) + specialtyPresets() + specialtyPresets2() + classicPresets() + organicPresets()
 
     // ---- 5 specialty categories: 30 new brushes (total 65+) ---------------------
     private fun specialtyPresets(): List<BrushPreset> = listOf(
@@ -818,6 +818,50 @@ object BrushPresets {
             size = 18f, opacity = 1f, flow = 0.95f, spacing = 0.04f, hardness = 0.90f,
             grain = 0.05f, streamline = 0.65f, taper = 0.55f,
             pressureSize = 0.50f, pressureOpacity = 0.35f)
+    )
+
+    /** Classic Procreate "Organic" nature brushes. */
+    private fun organicPresets(): List<BrushPreset> = listOf(
+        brush("org-rainforest", "Rainforest", ORGANICS, BrushTextureKind.BOKEH,
+            size = 80f, opacity = 0.92f, flow = 0.60f, spacing = 0.14f, hardness = 0.50f,
+            scatter = 0.55f, rotationJitter = 1.0f, grain = 0.40f, streamline = 0.15f,
+            taper = 0.15f, pressureSize = 0.45f, pressureOpacity = 0.55f),
+        brush("org-snow-gum", "Snow Gum", ORGANICS, BrushTextureKind.CHISEL,
+            size = 72f, opacity = 0.92f, flow = 0.62f, spacing = 0.12f, hardness = 0.60f,
+            scatter = 0.30f, rotationJitter = 0.7f, grain = 0.35f, streamline = 0.35f,
+            taper = 0.25f, pressureSize = 0.40f, pressureOpacity = 0.50f),
+        brush("org-mountain-ash", "Mountain Ash", ORGANICS, BrushTextureKind.WATERCOLOR,
+            size = 76f, opacity = 0.88f, flow = 0.55f, spacing = 0.13f, hardness = 0.45f,
+            scatter = 0.45f, rotationJitter = 1.0f, grain = 0.50f, wetEdge = 0.30f,
+            streamline = 0.25f, taper = 0.20f, pressureSize = 0.45f, pressureOpacity = 0.55f),
+        brush("org-paper-daisy", "Paper Daisy", ORGANICS, BrushTextureKind.BOKEH,
+            size = 64f, opacity = 0.95f, flow = 0.65f, spacing = 0.16f, hardness = 0.65f,
+            scatter = 0.60f, rotationJitter = 1.0f, grain = 0.25f, streamline = 0.10f,
+            taper = 0.10f, pressureSize = 0.50f, pressureOpacity = 0.50f),
+        brush("org-swordgrass", "Swordgrass", ORGANICS, BrushTextureKind.BRISTLE,
+            size = 56f, opacity = 0.95f, flow = 0.70f, spacing = 0.10f, hardness = 0.70f,
+            scatter = 0.35f, rotationJitter = 1.0f, grain = 0.30f, streamline = 0.25f,
+            taper = 0.40f, pressureSize = 0.45f, pressureOpacity = 0.45f),
+        brush("org-wildgrass", "Wildgrass", ORGANICS, BrushTextureKind.BRISTLE,
+            size = 48f, opacity = 0.92f, flow = 0.65f, spacing = 0.12f, hardness = 0.60f,
+            scatter = 0.55f, rotationJitter = 1.0f, grain = 0.35f, streamline = 0.20f,
+            taper = 0.35f, pressureSize = 0.45f, pressureOpacity = 0.50f),
+        brush("org-twig", "Twig", ORGANICS, BrushTextureKind.DRY_INK,
+            size = 26f, opacity = 0.95f, flow = 0.70f, spacing = 0.08f, hardness = 0.70f,
+            scatter = 0.25f, rotationJitter = 0.8f, grain = 0.50f, streamline = 0.40f,
+            taper = 0.45f, pressureSize = 0.45f, pressureOpacity = 0.45f),
+        brush("org-reed", "Reed", ORGANICS, BrushTextureKind.CHISEL,
+            size = 40f, opacity = 0.95f, flow = 0.70f, spacing = 0.10f, hardness = 0.70f,
+            scatter = 0.20f, rotationJitter = 0.5f, grain = 0.30f, streamline = 0.45f,
+            taper = 0.40f, pressureSize = 0.45f, pressureOpacity = 0.45f),
+        brush("org-bamboo", "Bamboo", ORGANICS, BrushTextureKind.INK,
+            size = 30f, opacity = 0.95f, flow = 0.80f, spacing = 0.08f, hardness = 0.80f,
+            scatter = 0.10f, rotationJitter = 0.3f, grain = 0.20f, streamline = 0.55f,
+            taper = 0.35f, pressureSize = 0.40f, pressureOpacity = 0.40f),
+        brush("org-sable", "Sable", ORGANICS, BrushTextureKind.WATERCOLOR,
+            size = 44f, opacity = 0.95f, flow = 0.70f, spacing = 0.06f, hardness = 0.65f,
+            grain = 0.35f, wetEdge = 0.35f, streamline = 0.45f, taper = 0.55f,
+            pressureSize = 0.60f, pressureOpacity = 0.45f)
     )
 
     /** Bundled screentone pattern assets for the Manga brushes. */
