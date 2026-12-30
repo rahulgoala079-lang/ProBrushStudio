@@ -569,7 +569,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         removeCallbacks(quickShapeRunnable)
         if (textEditing) {
             handleTextTouch(event)
-            return true
+            return
         }
         if (liquify.active) {
             mode = MODE_LIQUIFY
