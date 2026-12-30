@@ -2334,7 +2334,7 @@ class MainActivity : ComponentActivity() {
         findViewById<TextView>(R.id.mangaApplyButton).setOnClickListener { v ->
             tick(v)
             if (mangaLayerReady) {
-                queueManga { renderer.mangaApply() }
+                canvasView.mangaApply()
                 mangaLayerReady = false
             }
             closeMangaStudio()
@@ -2471,18 +2471,11 @@ class MainActivity : ComponentActivity() {
 
     /** Creates the Manga layer once, then previews [bmp] into it. */
     private fun mangaPushBitmap(bmp: android.graphics.Bitmap) {
-        queueManga {
-            if (!mangaLayerReady) {
-                renderer.mangaBegin()
-                mangaLayerReady = true
-            }
-            renderer.mangaPreview(bmp)
+        if (!mangaLayerReady) {
+            canvasView.mangaBegin()
+            mangaLayerReady = true
         }
-    }
-
-    private fun queueManga(block: () -> Unit) {
-        canvasView.queueEvent { block() }
-        canvasView.requestRender()
+        canvasView.mangaPreview(bmp)
     }
 
     // =====================================================================

@@ -274,8 +274,8 @@ object MangaStudio {
         val c = Canvas(out)
         c.drawBitmap(
             bmp,
-            RectF(0f, 0f, bmp.width.toFloat(), bmp.height.toFloat()),
-            RectF(0f, 0f, size.toFloat(), size.toFloat()),
+            android.graphics.Rect(0, 0, bmp.width, bmp.height),
+            android.graphics.Rect(0, 0, size, size),
             Paint(Paint.FILTER_BITMAP_FLAG)
         )
         return out

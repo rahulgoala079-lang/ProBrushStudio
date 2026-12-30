@@ -1148,6 +1148,24 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         queueEvent { renderer.setMaskEditLayer(layerId) }
     }
 
+    /** Manga Studio: creates the Manga layer above the active one. */
+    fun mangaBegin() {
+        queueEvent { renderer.mangaBegin() }
+        requestRender()
+    }
+
+    /** Manga Studio: live preview of a full-canvas bitmap in the Manga layer. */
+    fun mangaPreview(bitmap: android.graphics.Bitmap) {
+        queueEvent { renderer.mangaPreview(bitmap) }
+        requestRender()
+    }
+
+    /** Manga Studio: bakes the Manga layer. */
+    fun mangaApply() {
+        queueEvent { renderer.mangaApply() }
+        requestRender()
+    }
+
     /** Crop & Resize: rebuilds every FBO at the new size and recentres the camera. */
     fun resizeCanvas(newW: Int, newH: Int, offsetX: Int, offsetY: Int) {
         camera.canvasWidth = newW.toFloat()
