@@ -362,6 +362,21 @@ Ember, Lightning / Crackle, Starfield / Galaxy, Bubbles) — 30 new presets, 61 
 Their 256x256 tip and grain textures are generated lazily on the GL thread when a brush
 is first picked, so the library opens instantly.
 
+## Brush Library redesign
+
+The popover keeps its `#F21C1C1E` obsidian glass card and adds a **🔍 Search** field
+that filters every brush by name or category as you type. The sidebar now opens with
+**Recent** (last 10 used brushes, persisted in SharedPreferences) where long-pressing a
+row pins / unpins it, followed by the classic medium categories **Pencils, Pens, Inks,
+Markers, Pastels, Oils, Gouache, Watercolors, Charcoals and Lettering** (39 presets —
+6B Pencil, HB Pencil, Peppermint, Bruny, Derwent, Technical Pen, Studio Pen, Fine Liner,
+Jaegar, Monoline, Syrup, Dry Ink, G-Pen, Maru-Pen, Tinderbox, Chisel Marker, Copic Broad,
+Felt Tip, Soft Pastel, Oil Pastel, Chalk Dust, Round Oil, Oil Bristle, Impasto Palette,
+Kombu, Velvet Gouache, Dry Gouache, Sanderling, Watercolor Wash, Wet Bleed, Scallop,
+Mintbush, Willow Charcoal, Compressed Charcoal, Trevallyn, Brush Pen, Script, Calligraphy
+Nib, Swift) and then the existing categories. Brush rows are dark `#262629` 12dp cards
+with a white stroke preview, and the active brush card turns Procreate Blue.
+
 ## Four more specialty categories
 
 The sidebar now also lists **Industrial & Tech** (Concrete Block, Brushed Metal, Hexagon
