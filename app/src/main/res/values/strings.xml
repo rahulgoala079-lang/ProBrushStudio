@@ -103,6 +103,13 @@
     <string name="anim_export">Export Animation (MP4)</string>
     <string name="anim_export_gif">Export Animated GIF</string>
     <string name="action_export_psd">Export Layered .PSD</string>
+    <string name="action_page_assist">Page Assist</string>
+    <string name="action_prefs">Prefs</string>
+    <string name="pref_left_handed">Left-Handed Interface</string>
+    <string name="pref_dynamic_brush">Dynamic Brush Scaling</string>
+    <string name="pref_flip_canvas">Canvas Horizontal Flip</string>
+    <string name="page_label">Page %1$d</string>
+    <string name="page_add">+ New Page</string>
     <string name="brush_add_custom">+</string>
     <string name="brush_name_hint">Brush Name</string>
     <string name="brush_import_png">Import PNG</string>

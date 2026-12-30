@@ -123,6 +123,13 @@ class MainActivity : ComponentActivity() {
     private val animation = AnimationManager()
     private val keyframes = KeyframeAnimator()
     private val customBrushCreator by lazy { CustomBrushCreator(this) }
+    private lateinit var quickMenu: QuickMenuView
+    private lateinit var pageStrip: View
+    private lateinit var pageStripRow: LinearLayout
+    private var pageAssistActive = false
+    private var prefsPopup: PopupWindow? = null
+    private var leftHanded = false
+    private var flipCanvas = false
     private var customStamp: android.graphics.Bitmap? = null
     private var customStampRefresh: (() -> Unit)? = null
     private var pendingStampCapture = false
@@ -391,6 +398,11 @@ class MainActivity : ComponentActivity() {
         transformModeWarp = findViewById(R.id.transformModeWarp)
         wireCurvesAndFilters()
 
+        quickMenu = findViewById(R.id.quickMenu)
+        pageStrip = findViewById(R.id.pageStrip)
+        pageStripRow = findViewById(R.id.pageStripRow)
+        wireQuickMenu()
+
         model3dViewer = findViewById(R.id.model3dViewer)
         pbrTopBar = findViewById(R.id.pbrTopBar)
         findViewById<TextView>(R.id.pbrMaterialButton).setOnClickListener { showPbrMaterialPopover() }
@@ -612,6 +624,19 @@ class MainActivity : ComponentActivity() {
 
     /** Closes whatever floating panel is open. Returns true when something was closed. */
     private fun handleBackPanel(): Boolean {
+        if (quickMenu.visibility == View.VISIBLE) {
+            quickMenu.dismiss()
+            return true
+        }
+        val prefs = prefsPopup
+        if (prefs != null && prefs.isShowing) {
+            prefs.dismiss()
+            return true
+        }
+        if (pageAssistActive) {
+            togglePageAssist()
+            return true
+        }
         val pbrPopup = pbrMaterialPopup
         if (pbrPopup != null && pbrPopup.isShowing) {
             pbrPopup.dismiss()
@@ -743,6 +768,14 @@ class MainActivity : ComponentActivity() {
             popup.dismiss()
             toggleAnimationAssist()
         }
+        content.findViewById<TextView>(R.id.actionPageAssist).setOnClickListener {
+            popup.dismiss()
+            togglePageAssist()
+        }
+        content.findViewById<TextView>(R.id.actionPrefs).setOnClickListener {
+            popup.dismiss()
+            showPrefsPopover()
+        }
         content.findViewById<TextView>(R.id.actionImportObj).setOnClickListener {
             popup.dismiss()
             objPicker.launch("*/*")
@@ -873,13 +906,35 @@ class MainActivity : ComponentActivity() {
             if (!tracking) previewView.hide()
         }
 
-        eyedropperButton.setOnClickListener { view ->
-            tick(view)
+        // Quick tap opens the radial QuickMenu, holding still triggers the Eyedropper.
+        val holdRunnable = Runnable {
             val next = !canvasView.eyedropperMode
             canvasView.eyedropperMode = next
             eyedropperButton.isSelected = next
             eyedropper.previousColor = canvasView.brush.color
             eyedropper.sampledColor = canvasView.brush.color
+        }
+        eyedropperButton.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                    view.postDelayed(holdRunnable, 420L)
+                    ProcreateSpringAnimator.press(view)
+                }
+                MotionEvent.ACTION_UP -> {
+                    ProcreateSpringAnimator.release(view)
+                    if (view.removeCallbacks(holdRunnable)) {
+                        val loc = IntArray(2)
+                        view.getLocationOnScreen(loc)
+                        showQuickMenu(loc[0] + view.width * 0.5f, loc[1] + view.height * 0.5f)
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    view.removeCallbacks(holdRunnable)
+                    ProcreateSpringAnimator.release(view)
+                }
+            }
+            true
         }
 
         // Apply the initial values.
@@ -2075,6 +2130,181 @@ class MainActivity : ComponentActivity() {
         popup.setOnDismissListener { pbrMaterialPopup = null }
         popup.showAsDropDown(findViewById(R.id.pbrMaterialButton), 0, (4f * density).toInt())
         pbrMaterialPopup = popup
+    }
+
+    // =====================================================================
+    // Step 15: radial QuickMenu, Page Assist, preferences
+    // =====================================================================
+
+    private fun wireQuickMenu() {
+        quickMenu.onAction = { action -> runQuickAction(action) }
+        quickMenu.onReassign = { index -> showQuickActionPicker(index) }
+        quickMenu.onDismiss = { }
+        canvasView.onQuickMenu = { x, y ->
+            val loc = IntArray(2)
+            canvasView.getLocationOnScreen(loc)
+            showQuickMenu(loc[0] + x, loc[1] + y)
+        }
+    }
+
+    private fun showQuickMenu(screenX: Float, screenY: Float) {
+        val loc = IntArray(2)
+        quickMenu.getLocationOnScreen(loc)
+        quickMenu.show(screenX - loc[0], screenY - loc[1])
+    }
+
+    private fun runQuickAction(action: String) {
+        val activeId = currentLayers.firstOrNull { it.isActive }?.id ?: -1
+        when (action) {
+            QuickMenuView.ACTION_FLIP -> setCanvasFlip(!flipCanvas)
+            QuickMenuView.ACTION_CLEAR -> if (activeId > 0) canvasView.clearLayer(activeId)
+            QuickMenuView.ACTION_MERGE -> canvasView.mergeDown()
+            QuickMenuView.ACTION_NEW_LAYER -> canvasView.addLayer()
+            QuickMenuView.ACTION_DUPLICATE -> if (activeId > 0) canvasView.duplicateLayer(activeId)
+            QuickMenuView.ACTION_RESET_VIEW -> canvasView.resetView()
+        }
+    }
+
+    private fun showQuickActionPicker(index: Int) {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.action_prefs)
+            .setItems(QuickMenuView.ALL_ACTIONS) { _, which ->
+                quickMenu.actions[index] = QuickMenuView.ALL_ACTIONS[which]
+            }
+            .show()
+    }
+
+    // ---- Page Assist --------------------------------------------------------------
+
+    private fun togglePageAssist() {
+        pageAssistActive = !pageAssistActive
+        pageStrip.visibility = if (pageAssistActive) View.VISIBLE else View.GONE
+        if (pageAssistActive) rebuildPageStrip()
+    }
+
+    private fun rebuildPageStrip() {
+        pageStripRow.removeAllViews()
+        val pages = stripLayers()
+        val density = resources.displayMetrics.density
+        for ((index, page) in pages.withIndex()) {
+            val chip = TextView(this)
+            chip.text = getString(R.string.page_label, index + 1)
+            chip.textSize = 12f
+            chip.setPadding(
+                (12f * density).toInt(), (8f * density).toInt(),
+                (12f * density).toInt(), (8f * density).toInt()
+            )
+            chip.setBackgroundResource(
+                if (page.isActive) R.drawable.bg_frame_thumb_active else R.drawable.bg_frame_thumb
+            )
+            chip.setTextColor(Color.parseColor("#FFECECF0"))
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.rightMargin = (6f * density).toInt()
+            chip.layoutParams = lp
+            chip.setOnClickListener {
+                canvasView.setActiveLayer(page.id)
+                rebuildPageStrip()
+            }
+            chip.setOnLongClickListener {
+                showPageMenu(page)
+                true
+            }
+            pageStripRow.addView(chip)
+        }
+        val add = TextView(this)
+        add.text = getString(R.string.page_add)
+        add.textSize = 12f
+        add.setPadding(
+            (12f * density).toInt(), (8f * density).toInt(),
+            (12f * density).toInt(), (8f * density).toInt()
+        )
+        add.setBackgroundResource(R.drawable.bg_pill)
+        add.setTextColor(Color.parseColor("#FF4DA3FF"))
+        add.setOnClickListener {
+            canvasView.addLayer()
+            rebuildPageStrip()
+        }
+        pageStripRow.addView(add)
+    }
+
+    private fun showPageMenu(page: LayerInfo) {
+        val items = arrayOf("Move Up", "Move Down", "Delete Page")
+        AlertDialog.Builder(this)
+            .setTitle(page.name)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> canvasView.moveLayerUp(page.id)
+                    1 -> canvasView.moveLayerDown(page.id)
+                    2 -> canvasView.deleteLayer(page.id)
+                }
+                rebuildPageStrip()
+            }
+            .show()
+    }
+
+    // ---- Preferences ----------------------------------------------------------------
+
+    private fun showPrefsPopover() {
+        prefsPopup?.dismiss()
+        val content = layoutInflater.inflate(R.layout.popover_prefs, null)
+        val leftRow = content.findViewById<TextView>(R.id.prefLeftHanded)
+        val dynRow = content.findViewById<TextView>(R.id.prefDynamicBrush)
+        val flipRow = content.findViewById<TextView>(R.id.prefFlipCanvas)
+
+        fun refresh() {
+            leftRow.text = (if (leftHanded) "\u2713  " else "    ") +
+                getString(R.string.pref_left_handed)
+            dynRow.text = (if (canvasView.dynamicBrushScale) "\u2713  " else "    ") +
+                getString(R.string.pref_dynamic_brush)
+            flipRow.text = (if (flipCanvas) "\u2713  " else "    ") +
+                getString(R.string.pref_flip_canvas)
+        }
+        refresh()
+
+        leftRow.setOnClickListener {
+            leftHanded = !leftHanded
+            applyLeftHanded()
+            refresh()
+        }
+        dynRow.setOnClickListener {
+            canvasView.dynamicBrushScale = !canvasView.dynamicBrushScale
+            refresh()
+        }
+        flipRow.setOnClickListener {
+            setCanvasFlip(!flipCanvas)
+            refresh()
+        }
+
+        val density = resources.displayMetrics.density
+        val popup = PopupWindow(content, (260f * density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT, true)
+        popup.isOutsideTouchable = true
+        popup.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        popup.elevation = 14f * density
+        popup.setOnDismissListener { prefsPopup = null }
+        popup.showAsDropDown(canvasActionsButton, 0, (6f * density).toInt())
+        animatePopoverIn(content, canvasActionsButton)
+        prefsPopup = popup
+    }
+
+    /** Mirrors the size / opacity sidebar capsule to the right edge. */
+    private fun applyLeftHanded() {
+        val lp = sideBar.layoutParams as? android.widget.FrameLayout.LayoutParams ?: return
+        val density = resources.displayMetrics.density
+        lp.gravity = if (leftHanded) {
+            android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL
+        } else {
+            android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+        }
+        lp.marginStart = (8f * density).toInt()
+        lp.marginEnd = (8f * density).toInt()
+        sideBar.layoutParams = lp
+    }
+
+    private fun setCanvasFlip(flip: Boolean) {
+        flipCanvas = flip
+        canvasView.scaleX = if (flip) -1f else 1f
     }
 
     // =====================================================================
@@ -3330,6 +3560,7 @@ class MainActivity : ComponentActivity() {
             layerAdapter.submit(list)
             currentLayers = list
             if (animation.active) rebuildFrameStrip()
+            if (pageAssistActive) rebuildPageStrip()
         }
         canvasView.onThumbnail = { layerId, bitmap ->
             // Layer drawer thumbnails only: the timeline uses its own 64x64 previews

@@ -1059,6 +1059,14 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         requestRender()
     }
 
+    fun mergeDown() {
+        queueEvent {
+            renderer.mergeDown()
+            requestRender()
+        }
+        requestRender()
+    }
+
     fun setLayerGroup(layerId: Int, groupId: Int) {
         queueEvent {
             renderer.setLayerGroup(layerId, groupId)
@@ -1191,6 +1199,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
                             redo()
                             onQuickHistory?.invoke(false)
                         }
+                        4 -> onQuickMenu?.invoke(event.x, event.y)
                     }
                 } else {
                     if (!maybeSnapToFit()) startFling(gestureVelX, gestureVelY)
@@ -1212,6 +1221,10 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     /** Ends the interpolated stroke and lets the renderer draw its tail and refresh the thumbnail. */
     private fun finishStroke() {
         removeCallbacks(quickShapeRunnable)
+        if (savedStrokeSize > 0f) {
+            brush.size = savedStrokeSize
+            savedStrokeSize = -1f
+        }
         interpolator.end()
         queueEvent { renderer.endStroke() }
         onStrokeEnd?.invoke()
@@ -1222,7 +1235,15 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     // Stroke
     // =====================================================================
 
+    /** Dynamic brush scaling: keeps the stroke width constant in screen pixels. */
+    var dynamicBrushScale = false
+    private var savedStrokeSize = -1f
+
     private fun beginStroke() {
+        if (dynamicBrushScale) {
+            savedStrokeSize = brush.size
+            brush.size = brush.size / camera.zoom.coerceAtLeast(0.05f)
+        }
         camera.screenToCanvas(downX, downY, canvasPoint)
         // Snapshot first, then the dabs: queueEvent keeps that order on the GL thread.
         queueEvent { renderer.beginStroke() }

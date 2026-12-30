@@ -3695,6 +3695,40 @@ void main() {
         }
     }
 
+    /** Merges the active layer into the paint layer directly below it. */
+    fun mergeDown() {
+        val layer = layers.activeLayer ?: return
+        if (layer.isBackground) return
+        val index = layers.indexOf(layer.id)
+        if (index <= 1) return
+        val below = layers.get(index - 1)
+        if (below.isBackground) return
+        drawPendingDabs()
+        undoManager?.pushPixels(below.id)
+        notifyHistory()
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, below.fbo)
+        GLES30.glViewport(0, 0, canvasW, canvasH)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glUseProgram(quadProgram)
+        GLES30.glUniformMatrix4fv(uQuadMatrix, 1, false, unitToNdc, 0)
+        GLES30.glUniform2f(uQuadSize, 1f, 1f)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, layer.texture)
+        GLES30.glUniform1i(uQuadSampler, 0)
+        drawUnitQuad()
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+
+        layers.removeLayer(layer.id)
+        layers.setActive(below.id)
+        compositeDirty = true
+        notifyLayers()
+        notifyHistory()
+    }
+
     /** Layer groups (folders). */
     fun setLayerGroup(layerId: Int, groupId: Int) {
         if (layers.setGroup(layerId, groupId)) {

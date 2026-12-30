@@ -880,6 +880,41 @@
             android:text="@string/transform_cancel" />
     </LinearLayout>
 
+    <!-- Procreate radial QuickMenu -->
+    <com.probrush.studio.QuickMenuView
+        android:id="@+id/quickMenu"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
+    <!-- Page Assist strip -->
+    <LinearLayout
+        android:id="@+id/pageStrip"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginLeft="10dp"
+        android:layout_marginRight="10dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/bg_timeline"
+        android:orientation="vertical"
+        android:padding="8dp"
+        android:visibility="gone">
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/pageStripRow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+    </LinearLayout>
+
     <!-- ColorDrop ghost droplet that follows the finger -->
     <View
         android:id="@+id/colorDroplet"

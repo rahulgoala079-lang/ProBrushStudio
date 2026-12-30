@@ -38,6 +38,16 @@
         android:text="@string/action_animation_assist" />
 
     <TextView
+        android:id="@+id/actionPageAssist"
+        style="@style/PopoverRow"
+        android:text="@string/action_page_assist" />
+
+    <TextView
+        android:id="@+id/actionPrefs"
+        style="@style/PopoverRow"
+        android:text="@string/action_prefs" />
+
+    <TextView
         android:id="@+id/actionImportObj"
         style="@style/PopoverRow"
         android:text="@string/action_import_obj" />
