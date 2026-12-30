@@ -54,6 +54,8 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `TextToolManager.kt` | Typography state + text rasteriser (5 fonts, tracking, alignment) |
 | `AnimationManager.kt` | Animation Assist state (FPS, onion skin, hold durations, playback mode) |
 | `AnimationExporter.kt` | Streaming 1080p H.264 animation encoder (MediaCodec + MediaMuxer) |
+| `ProcreateSpringAnimator.kt` | AndroidX SpringAnimation helpers: popover morphs, slides, button bounce |
+| `AnimationTimelineView.kt` | Custom frame strip: spring selection ring, hold badge, finger scrubbing |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
 | `ProSlider.kt` | Vertical Procreate slider (tapered thumb) for size and opacity |
@@ -179,6 +181,20 @@ Share dialog at the end.
   pinch-scales / rotates with two; ✓ rasterises it onto the layer, ✕ removes it.
 - **First launch** — when the gallery is empty, "Artwork 1" (2048×2048, white) is
   created automatically so the app never opens to a blank gallery.
+
+## Motion system
+
+Every transition is physics based (`androidx.dynamicanimation:dynamicanimation:1.0.0`):
+popovers morph out of their toolbar icon (scale 0.82 → 1, alpha 0 → 1, bouncy spring on a
+hardware layer), the layers drawer slides on `translationX`, the animation timeline
+slides on `translationY`, and icon buttons get a 0.92 micro-bounce with a CLOCK_TICK
+haptic. The HUD fades out with an 8dp upward shift while drawing.
+
+On the canvas: two-finger panning carries momentum that decays to a stop, a fast pinch
+inward springs back to the centred fit, renders are posted on the Choreographer vsync,
+and `preferredDisplayModeId` requests the highest refresh rate (90/120 Hz). The brush and
+opacity sliders spring their thumb to 1.25× while dragging, and the animation frame strip
+is a custom view with a spring-animated selection ring.
 
 ## Brush Library (26 brushes, 6 categories)
 
