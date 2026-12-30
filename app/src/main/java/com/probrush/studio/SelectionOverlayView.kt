@@ -164,10 +164,53 @@ class SelectionOverlayView @JvmOverloads constructor(
             // rotation handle
             canvas.drawCircle(handleScreen[16], handleScreen[17], handleRadius, handleFill)
             canvas.drawCircle(handleScreen[16], handleScreen[17], handleRadius, handleStroke)
+
+            // Distort / Warp: 4x4 control-point mesh over the floating selection.
+            if (sel.warpMode != 0) {
+                for (row in 0 until 4) {
+                    for (col in 0 until 4) {
+                        val idx = (row * 4 + col) * 2
+                        canvasToScreen(sel.meshPoints[idx], sel.meshPoints[idx + 1], cam, screenPoint)
+                        meshScreen[(row * 4 + col) * 2] = screenPoint[0]
+                        meshScreen[(row * 4 + col) * 2 + 1] = screenPoint[1]
+                    }
+                }
+                for (row in 0 until 4) {
+                    for (col in 0 until 4) {
+                        val i = (row * 4 + col) * 2
+                        if (col < 3) {
+                            val j = (row * 4 + col + 1) * 2
+                            canvas.drawLine(meshScreen[i], meshScreen[i + 1], meshScreen[j], meshScreen[j + 1], meshPaint)
+                        }
+                        if (row < 3) {
+                            val j = ((row + 1) * 4 + col) * 2
+                            canvas.drawLine(meshScreen[i], meshScreen[i + 1], meshScreen[j], meshScreen[j + 1], meshPaint)
+                        }
+                    }
+                }
+                for (i in 0 until 16) {
+                    val hx = meshScreen[i * 2]
+                    val hy = meshScreen[i * 2 + 1]
+                    val r = if (sel.warpMode == 1 && (i == 0 || i == 3 || i == 12 || i == 15)) {
+                        handleRadius
+                    } else {
+                        handleRadius * 0.7f
+                    }
+                    canvas.drawCircle(hx, hy, r, handleFill)
+                    canvas.drawCircle(hx, hy, r, handleStroke)
+                }
+            }
         }
 
         // Keep the ants marching while a selection is on screen.
         postInvalidateOnAnimation()
+    }
+
+    private val meshScreen = FloatArray(32)
+    private val meshPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.2f * density
+        color = android.graphics.Color.parseColor("#990A84FF")
     }
 
     private fun canvasToScreen(x: Float, y: Float, cam: Camera2D, out: FloatArray) {

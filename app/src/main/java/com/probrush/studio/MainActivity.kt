@@ -99,6 +99,15 @@ class MainActivity : ComponentActivity() {
     // Step 11: ColorDrop + typography text tool
     private val colorDrop = ColorDropManager()
 
+    // Step 13: curves card + warp tabs
+    private lateinit var curvesCard: View
+    private lateinit var curvesView: CurvesView
+    private lateinit var adjustPaletteButton: TextView
+    private val curveLut = ByteArray(256 * 4)
+    private lateinit var transformModeUniform: TextView
+    private lateinit var transformModeDistort: TextView
+    private lateinit var transformModeWarp: TextView
+
     // Animation Assist (Step 12)
     private val animation = AnimationManager()
     private val animationExporter by lazy { AnimationExporter(this) }
@@ -207,7 +216,7 @@ class MainActivity : ComponentActivity() {
     private val referencePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) loadReferenceImage(uri)
     }
-    private val adjustmentParams = FloatArray(11)
+    private val adjustmentParams = FloatArray(16)
     private lateinit var adjustmentBar: View
     private lateinit var adjustmentTitle: TextView
     private lateinit var adjustmentCompareState: TextView
@@ -333,6 +342,14 @@ class MainActivity : ComponentActivity() {
         textSpacingSeek = findViewById(R.id.textSpacingSeek)
         wireColorDrop()
         wireTextTool()
+
+        curvesCard = findViewById(R.id.curvesCard)
+        curvesView = findViewById(R.id.curvesView)
+        adjustPaletteButton = findViewById(R.id.adjustPaletteButton)
+        transformModeUniform = findViewById(R.id.transformModeUniform)
+        transformModeDistort = findViewById(R.id.transformModeDistort)
+        transformModeWarp = findViewById(R.id.transformModeWarp)
+        wireCurvesAndFilters()
         ProcreateSpringAnimator.attachPressBounce(
             galleryButton, canvasActionsButton, adjustmentsButton, selectionButton,
             undoButton, redoButton, brushLibraryButton, smudgeButton, eraserButton,
@@ -527,6 +544,7 @@ class MainActivity : ComponentActivity() {
         val transforming = inSelection && canvasView.selection.active
         selectionBar.visibility = if (inSelection && !transforming) View.VISIBLE else View.GONE
         transformBar.visibility = if (transforming) View.VISIBLE else View.GONE
+        if (transforming) updateWarpTabs()
         selectionOverlay.invalidate()
     }
 
@@ -1568,6 +1586,77 @@ class MainActivity : ComponentActivity() {
     }
 
     // =====================================================================
+    // Step 13: tone curves, GPU filters, distort / mesh warp
+    // =====================================================================
+
+    private fun wireCurvesAndFilters() {
+        curvesView.onCurveChanged = {
+            if (adjustment.active && adjustment.kind == AdjustmentKind.CURVES) {
+                pushCurveLut()
+                updateAdjustmentPreview()
+            }
+        }
+        findViewById<TextView>(R.id.curveChannelRgb).setOnClickListener { setCurveChannel(0) }
+        findViewById<TextView>(R.id.curveChannelRed).setOnClickListener { setCurveChannel(1) }
+        findViewById<TextView>(R.id.curveChannelGreen).setOnClickListener { setCurveChannel(2) }
+        findViewById<TextView>(R.id.curveChannelBlue).setOnClickListener { setCurveChannel(3) }
+        findViewById<TextView>(R.id.curveResetButton).setOnClickListener { curvesView.reset() }
+        updateCurveChannelTabs()
+
+        adjustPaletteButton.setOnClickListener {
+            adjustment.gradientPalette =
+                (adjustment.gradientPalette + 1) % GradientPalettes.NAMES.size
+            pushGradientPalette()
+            updateAdjustmentLabels()
+            updateAdjustmentPreview()
+        }
+
+        transformModeUniform.setOnClickListener { setSelectionWarpMode(0) }
+        transformModeDistort.setOnClickListener { setSelectionWarpMode(1) }
+        transformModeWarp.setOnClickListener { setSelectionWarpMode(2) }
+        updateWarpTabs()
+    }
+
+    private fun setCurveChannel(channel: Int) {
+        curvesView.channel = channel
+        updateCurveChannelTabs()
+    }
+
+    private fun updateCurveChannelTabs() {
+        findViewById<TextView>(R.id.curveChannelRgb).isSelected = curvesView.channel == 0
+        findViewById<TextView>(R.id.curveChannelRed).isSelected = curvesView.channel == 1
+        findViewById<TextView>(R.id.curveChannelGreen).isSelected = curvesView.channel == 2
+        findViewById<TextView>(R.id.curveChannelBlue).isSelected = curvesView.channel == 3
+    }
+
+    private fun pushCurveLut() {
+        curvesView.buildLut(curveLut)
+        canvasView.setCurveLut(curveLut)
+    }
+
+    private fun pushGradientPalette() {
+        val palette = GradientPalettes.COLORS[adjustment.gradientPalette.coerceIn(
+            0, GradientPalettes.COLORS.size - 1
+        )]
+        canvasView.setGradientPalette(palette[0], palette[1], palette[2])
+    }
+
+    private fun setSelectionWarpMode(mode: Int) {
+        val sel = canvasView.selection
+        sel.warpMode = mode
+        if (mode != 0) sel.resetMeshFromTransform()
+        canvasView.pushSelectionWarp()
+        updateWarpTabs()
+    }
+
+    private fun updateWarpTabs() {
+        val mode = canvasView.selection.warpMode
+        transformModeUniform.isSelected = mode == 0
+        transformModeDistort.isSelected = mode == 1
+        transformModeWarp.isSelected = mode == 2
+    }
+
+    // =====================================================================
     // Step 11: ColorDrop + typography text tool
     // =====================================================================
 
@@ -2229,6 +2318,22 @@ class MainActivity : ComponentActivity() {
             popup.dismiss()
             startLiquify()
         }
+        content.findViewById<TextView>(R.id.adjustCurves).setOnClickListener {
+            popup.dismiss()
+            startAdjustment(AdjustmentKind.CURVES)
+        }
+        content.findViewById<TextView>(R.id.adjustGradientMap).setOnClickListener {
+            popup.dismiss()
+            startAdjustment(AdjustmentKind.GRADIENT_MAP)
+        }
+        content.findViewById<TextView>(R.id.adjustChromatic).setOnClickListener {
+            popup.dismiss()
+            startAdjustment(AdjustmentKind.CHROMATIC)
+        }
+        content.findViewById<TextView>(R.id.adjustHalftone).setOnClickListener {
+            popup.dismiss()
+            startAdjustment(AdjustmentKind.HALFTONE)
+        }
         popup.setOnDismissListener { adjustmentsPopup = null }
         popup.showAsDropDown(adjustmentsButton, 0, (6f * density).toInt())
         animatePopoverIn(content, adjustmentsButton)
@@ -2293,6 +2398,16 @@ class MainActivity : ComponentActivity() {
                 2 -> adjustment.bloomBurn = p01
             }
             AdjustmentKind.SHARPEN -> adjustment.sharpen = p01
+            AdjustmentKind.CURVES -> Unit
+            AdjustmentKind.GRADIENT_MAP -> adjustment.gradientIntensity = p01
+            AdjustmentKind.CHROMATIC -> when (index) {
+                0 -> adjustment.chromaDisplace = p01
+                1 -> adjustment.chromaFalloff = p01
+            }
+            AdjustmentKind.HALFTONE -> when (index) {
+                0 -> adjustment.halftoneSize = p01
+                1 -> adjustment.halftoneContrast = p01
+            }
         }
         updateAdjustmentLabels()
         updateAdjustmentPreview()
@@ -2316,6 +2431,19 @@ class MainActivity : ComponentActivity() {
 
         configureAdjustmentSliders()
         updateAdjustmentLabels()
+
+        // Curves card / gradient palette button are per-kind UI.
+        if (kind == AdjustmentKind.CURVES) {
+            curvesCard.visibility = View.VISIBLE
+            curvesView.reset()
+            pushCurveLut()
+        } else {
+            curvesCard.visibility = View.GONE
+        }
+        adjustPaletteButton.visibility =
+            if (kind == AdjustmentKind.GRADIENT_MAP) View.VISIBLE else View.GONE
+        if (kind == AdjustmentKind.GRADIENT_MAP) pushGradientPalette()
+
         updateAdjustmentPreview()
     }
 
@@ -2361,6 +2489,31 @@ class MainActivity : ComponentActivity() {
                 adjustmentSeek1.max = 100
                 adjustmentSeek1.progress = (adjustment.sharpen * 100f).roundToInt()
             }
+            AdjustmentKind.CURVES -> {
+                adjustmentRow1.visibility = View.GONE
+                adjustmentRow2.visibility = View.GONE
+                adjustmentRow3.visibility = View.GONE
+            }
+            AdjustmentKind.GRADIENT_MAP -> {
+                adjustmentRow2.visibility = View.GONE
+                adjustmentRow3.visibility = View.GONE
+                adjustmentSeek1.max = 100
+                adjustmentSeek1.progress = (adjustment.gradientIntensity * 100f).roundToInt()
+            }
+            AdjustmentKind.CHROMATIC -> {
+                adjustmentRow3.visibility = View.GONE
+                adjustmentSeek1.max = 100
+                adjustmentSeek1.progress = (adjustment.chromaDisplace * 100f).roundToInt()
+                adjustmentSeek2.max = 100
+                adjustmentSeek2.progress = (adjustment.chromaFalloff * 100f).roundToInt()
+            }
+            AdjustmentKind.HALFTONE -> {
+                adjustmentRow3.visibility = View.GONE
+                adjustmentSeek1.max = 100
+                adjustmentSeek1.progress = (adjustment.halftoneSize * 100f).roundToInt()
+                adjustmentSeek2.max = 100
+                adjustmentSeek2.progress = (adjustment.halftoneContrast * 100f).roundToInt()
+            }
         }
     }
 
@@ -2387,6 +2540,24 @@ class MainActivity : ComponentActivity() {
             AdjustmentKind.SHARPEN -> {
                 adjustmentLabel1.text = "Sharpen  " + (adjustment.sharpen * 100f).roundToInt() + "%"
             }
+            AdjustmentKind.CURVES -> Unit
+            AdjustmentKind.GRADIENT_MAP -> {
+                adjustmentLabel1.text = "Intensity  " +
+                    (adjustment.gradientIntensity * 100f).roundToInt() + "%"
+                adjustPaletteButton.text = GradientPalettes.NAMES[adjustment.gradientPalette]
+            }
+            AdjustmentKind.CHROMATIC -> {
+                adjustmentLabel1.text = "Displace  " +
+                    (adjustment.chromaDisplace * 100f).roundToInt() + "%"
+                adjustmentLabel2.text = "Falloff  " +
+                    (adjustment.chromaFalloff * 100f).roundToInt() + "%"
+            }
+            AdjustmentKind.HALFTONE -> {
+                adjustmentLabel1.text = "Dot Size  " +
+                    (adjustment.halftoneSize * 100f).roundToInt() + "%"
+                adjustmentLabel2.text = "Contrast  " +
+                    (adjustment.halftoneContrast * 100f).roundToInt() + "%"
+            }
         }
     }
 
@@ -2412,6 +2583,8 @@ class MainActivity : ComponentActivity() {
     private fun finishAdjustment() {
         adjustment.active = false
         adjustmentBar.visibility = View.GONE
+        curvesCard.visibility = View.GONE
+        adjustPaletteButton.visibility = View.GONE
         canvasView.inputLocked = false
         fadeHud(1f, 200L)
         updateSelectionBars()

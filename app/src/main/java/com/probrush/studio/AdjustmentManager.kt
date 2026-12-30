@@ -6,7 +6,27 @@ enum class AdjustmentKind(val title: String, val id: Int) {
     COLOR_BALANCE("Color Balance", 1),
     GAUSSIAN_BLUR("Gaussian Blur", 2),
     BLOOM("Bloom (Glow)", 3),
-    SHARPEN("Sharpen", 4)
+    SHARPEN("Sharpen", 4),
+    CURVES("Curves", 5),
+    GRADIENT_MAP("Gradient Map", 6),
+    CHROMATIC("Chromatic Aberration", 7),
+    HALFTONE("Comic Halftone", 8)
+}
+
+/** Three-stop palettes for the Gradient Map filter. */
+object GradientPalettes {
+    val NAMES = arrayOf(
+        "Cyberpunk Neon", "Golden Sunset", "Vintage Sepia",
+        "Emerald Matrix", "Crimson Noir", "Arctic Ice"
+    )
+    val COLORS = arrayOf(
+        intArrayOf(0xFF0B1026.toInt(), 0xFFFF2E88.toInt(), 0xFF00F0FF.toInt()),
+        intArrayOf(0xFF2B1055.toInt(), 0xFFFF8A3D.toInt(), 0xFFFFE79B.toInt()),
+        intArrayOf(0xFF1E140C.toInt(), 0xFF9C6B3C.toInt(), 0xFFF3E0C1.toInt()),
+        intArrayOf(0xFF04160B.toInt(), 0xFF1FA84A.toInt(), 0xFFC8FFD4.toInt()),
+        intArrayOf(0xFF12060A.toInt(), 0xFFB3122E.toInt(), 0xFFFFD9DE.toInt()),
+        intArrayOf(0xFF0A1A2F.toInt(), 0xFF5AA9E6.toInt(), 0xFFEAF6FF.toInt())
+    )
 }
 
 /**
@@ -49,6 +69,18 @@ class AdjustmentManager {
     /** Unsharp-mask amount 0..1. */
     var sharpen = 0f
 
+    /** Gradient map: palette index + blend intensity 0..1. */
+    var gradientPalette = 0
+    var gradientIntensity = 0.85f
+
+    /** Chromatic aberration: RGB split amount + radial falloff, 0..1. */
+    var chromaDisplace = 0.35f
+    var chromaFalloff = 0.5f
+
+    /** Comic halftone: dot size + contrast, 0..1. */
+    var halftoneSize = 0.5f
+    var halftoneContrast = 0.6f
+
     /** Before/after preview: true shows the untouched source texture. */
     var compare = false
 
@@ -64,6 +96,11 @@ class AdjustmentManager {
         bloomSize = 0.5f
         bloomBurn = 0.6f
         sharpen = 0f
+        gradientIntensity = 0.85f
+        chromaDisplace = 0.35f
+        chromaFalloff = 0.5f
+        halftoneSize = 0.5f
+        halftoneContrast = 0.6f
         compare = false
     }
 
@@ -90,5 +127,10 @@ class AdjustmentManager {
         out[8] = bloomSize
         out[9] = bloomBurn
         out[10] = sharpen
+        out[11] = gradientIntensity
+        out[12] = chromaDisplace
+        out[13] = chromaFalloff
+        out[14] = halftoneSize
+        out[15] = halftoneContrast
     }
 }

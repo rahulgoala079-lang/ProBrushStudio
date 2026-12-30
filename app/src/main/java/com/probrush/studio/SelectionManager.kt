@@ -54,10 +54,54 @@ class SelectionManager {
     var flipH = false
     var flipV = false
 
+    /** 0 = Uniform (matrix), 1 = Distort (4 corners), 2 = Warp (16-point mesh). */
+    var warpMode = 0
+
+    /** 16 control points (x/y pairs) of the warp mesh in canvas pixels. */
+    val meshPoints = FloatArray(32)
+
+    /** Transformed quad corners TL, TR, BR, BL in canvas pixels (distort handles). */
+    val meshCorners = FloatArray(8)
+
     val centerX: Float get() = (left + right) * 0.5f
     val centerY: Float get() = (top + bottom) * 0.5f
     val width: Float get() = right - left
     val height: Float get() = bottom - top
+
+    /** Canvas position of transformed corner [i] (0 TL, 1 TR, 2 BR, 3 BL). */
+    fun cornerPosition(i: Int, out: FloatArray) {
+        val bx = if (i == 0 || i == 3) left else right
+        val by = if (i < 2) top else bottom
+        val dx = (bx - centerX) * scale * (if (flipH) -1f else 1f)
+        val dy = (by - centerY) * scale * (if (flipV) -1f else 1f)
+        val c = kotlin.math.cos(rotation)
+        val s = kotlin.math.sin(rotation)
+        out[0] = centerX + translateX + dx * c - dy * s
+        out[1] = centerY + translateY + dx * s + dy * c
+    }
+
+    /** Rebuilds the 4x4 mesh from the current transformed bounding box. */
+    fun resetMeshFromTransform() {
+        val tmp = FloatArray(2)
+        for (i in 0 until 4) {
+            cornerPosition(i, tmp)
+            meshCorners[i * 2] = tmp[0]
+            meshCorners[i * 2 + 1] = tmp[1]
+        }
+        for (row in 0 until 4) {
+            val v = row / 3f
+            for (col in 0 until 4) {
+                val u = col / 3f
+                val tx = meshCorners[0] + (meshCorners[2] - meshCorners[0]) * u
+                val ty = meshCorners[1] + (meshCorners[3] - meshCorners[1]) * u
+                val bx = meshCorners[6] + (meshCorners[4] - meshCorners[6]) * u
+                val by = meshCorners[7] + (meshCorners[5] - meshCorners[7]) * u
+                val idx = (row * 4 + col) * 2
+                meshPoints[idx] = tx + (bx - tx) * v
+                meshPoints[idx + 1] = ty + (by - ty) * v
+            }
+        }
+    }
 
     fun setPolygon(points: FloatArray, count: Int) {
         if (count < 3) return

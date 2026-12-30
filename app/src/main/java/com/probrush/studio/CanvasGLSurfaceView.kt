@@ -826,7 +826,20 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         requestRender()
     }
 
-    /** Live preview: kind 0 HSB, 1 colour balance, 2 blur, 3 bloom, 4 sharpen. */
+    /** Uploads the 256-entry RGBA tone-curve LUT. */
+    fun setCurveLut(bytes: ByteArray) {
+        val copy = bytes.copyOf()
+        queueEvent { renderer.setCurveLut(copy) }
+        requestRender()
+    }
+
+    /** 3-stop palette for the gradient map filter. */
+    fun setGradientPalette(c0: Int, c1: Int, c2: Int) {
+        queueEvent { renderer.setGradientPalette(c0, c1, c2) }
+        requestRender()
+    }
+
+    /** Live preview: kind 0 HSB, 1 colour balance, 2 blur, 3 bloom, 4 sharpen, 5 curves, 6 gradient map, 7 chromatic, 8 halftone. */
     fun adjustmentPreview(kind: Int, params: FloatArray, compare: Boolean) {
         val copy = params.copyOf()
         queueEvent { renderer.adjustmentPreview(kind, copy, compare) }
@@ -1336,6 +1349,28 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
 
     private fun onDownSelection(event: MotionEvent) {
         camera.screenToCanvas(event.x, event.y, canvasPoint)
+        if (selection.transforming && selection.warpMode != 0) {
+            // Distort / Warp: grab the nearest mesh control point.
+            val hitR = handleHitRadius() * 1.8f
+            var best = -1
+            var bestD = hitR
+            for (i in 0 until 16) {
+                val d = hypot(
+                    canvasPoint[0] - selection.meshPoints[i * 2],
+                    canvasPoint[1] - selection.meshPoints[i * 2 + 1]
+                )
+                if (d < bestD) {
+                    bestD = d
+                    best = i
+                }
+            }
+            if (best >= 0) {
+                meshDragIndex = best
+                dragHandle = SelectionManager.HIT_NONE
+                mode = MODE_SELECT_TRANSFORM
+            }
+            return
+        }
         if (selection.transforming) {
             val hit = selection.hitTest(canvasPoint[0], canvasPoint[1], handleHitRadius())
             if (hit == SelectionManager.HIT_NONE) {
@@ -1372,6 +1407,14 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
 
     private fun onMoveSelection(event: MotionEvent) {
         camera.screenToCanvas(event.x, event.y, canvasPoint)
+        if (meshDragIndex >= 0) {
+            selection.meshPoints[meshDragIndex * 2] = canvasPoint[0]
+            selection.meshPoints[meshDragIndex * 2 + 1] = canvasPoint[1]
+            pushSelectionTransform()
+            onSelectionChanged?.invoke()
+            requestRender()
+            return
+        }
         if (mode == MODE_SELECT_DRAFT) {
             if (draftIsRect) {
                 draftPoints[2] = canvasPoint[0]
@@ -1434,6 +1477,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         if (mode == MODE_SELECT_DRAFT) {
             finalizeSelection()
         }
+        meshDragIndex = -1
         pinchPrevDist = 0f
     }
 
@@ -1472,6 +1516,8 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         selection.mode = mode
     }
 
+    private var meshDragIndex = -1
+
     private fun pushSelectionTransform() {
         val s = selection
         Matrix.setIdentityM(selMatrix, 0)
@@ -1486,6 +1532,16 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         Matrix.translateM(selMatrix, 0, -s.centerX, -s.centerY, 0f)
         val copy = selMatrix.copyOf()
         queueEvent { renderer.selectionSetTransform(copy) }
+        // Distort / Warp mesh state travels with the transform.
+        val mode = s.warpMode
+        val mesh = s.meshPoints.copyOf()
+        queueEvent { renderer.selectionSetWarp(mode, mesh) }
+    }
+
+    /** Re-applies the warp mesh after the Distort / Warp tab changed. */
+    fun pushSelectionWarp() {
+        pushSelectionTransform()
+        onSelectionChanged?.invoke()
     }
 
     fun flipSelectionHorizontal() {

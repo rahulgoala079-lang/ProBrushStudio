@@ -42,6 +42,26 @@
         android:text="@string/adjustment_sharpen" />
 
     <TextView
+        android:id="@+id/adjustCurves"
+        style="@style/PopoverRow"
+        android:text="@string/adjustment_curves" />
+
+    <TextView
+        android:id="@+id/adjustGradientMap"
+        style="@style/PopoverRow"
+        android:text="@string/adjustment_gradient_map" />
+
+    <TextView
+        android:id="@+id/adjustChromatic"
+        style="@style/PopoverRow"
+        android:text="@string/adjustment_chromatic" />
+
+    <TextView
+        android:id="@+id/adjustHalftone"
+        style="@style/PopoverRow"
+        android:text="@string/adjustment_halftone" />
+
+    <TextView
         android:id="@+id/adjustLiquify"
         style="@style/PopoverRow"
         android:text="@string/adjustment_liquify" />

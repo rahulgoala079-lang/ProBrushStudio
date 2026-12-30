@@ -414,6 +414,97 @@ void main() {
 }
 """
 
+        // ---- RGB tone curves through a 256x1 LUT texture ----------------------
+        private const val CURVES_FRAGMENT_SHADER = """#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uSrc;
+uniform sampler2D uLut;
+out vec4 fragColor;
+void main() {
+    vec4 c = texture(uSrc, vUv);
+    float a = c.a;
+    if (a <= 0.0001) { fragColor = vec4(0.0); return; }
+    vec3 rgb = c.rgb / a;
+    float r = texture(uLut, vec2(clamp(rgb.r, 0.0, 1.0), 0.5)).r;
+    float g = texture(uLut, vec2(clamp(rgb.g, 0.0, 1.0), 0.5)).g;
+    float b = texture(uLut, vec2(clamp(rgb.b, 0.0, 1.0), 0.5)).b;
+    fragColor = vec4(vec3(r, g, b) * a, a);
+}
+"""
+
+        // ---- gradient map: luminance -> 3-stop artistic palette ----------------
+        private const val GRADIENT_MAP_FRAGMENT_SHADER = """#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uSrc;
+uniform vec3 uC0;
+uniform vec3 uC1;
+uniform vec3 uC2;
+uniform float uIntensity;
+out vec4 fragColor;
+void main() {
+    vec4 c = texture(uSrc, vUv);
+    float a = c.a;
+    if (a <= 0.0001) { fragColor = vec4(0.0); return; }
+    vec3 rgb = c.rgb / a;
+    float l = clamp(dot(rgb, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
+    vec3 grad = l < 0.5 ? mix(uC0, uC1, l * 2.0) : mix(uC1, uC2, (l - 0.5) * 2.0);
+    rgb = mix(rgb, grad, clamp(uIntensity, 0.0, 1.0));
+    fragColor = vec4(rgb * a, a);
+}
+"""
+
+        // ---- chromatic aberration: radial RGB split -----------------------------
+        private const val CHROMATIC_FRAGMENT_SHADER = """#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uSrc;
+uniform float uDisplace;
+uniform float uFalloff;
+out vec4 fragColor;
+void main() {
+    vec4 c = texture(uSrc, vUv);
+    float a = c.a;
+    if (a <= 0.0001) { fragColor = vec4(0.0); return; }
+    vec2 dir = vUv - vec2(0.5);
+    float d = length(dir) * 2.0;
+    float amt = uDisplace * 0.02 * (1.0 + d * uFalloff * 2.0);
+    vec2 off = dir * amt;
+    float r = texture(uSrc, clamp(vUv + off, 0.0, 1.0)).r;
+    float g = c.g;
+    float b = texture(uSrc, clamp(vUv - off, 0.0, 1.0)).b;
+    fragColor = vec4(r, g, b, a);
+}
+"""
+
+        // ---- comic halftone -----------------------------------------------------
+        private const val HALFTONE_FRAGMENT_SHADER = """#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uSrc;
+uniform float uDotSize;
+uniform float uContrast;
+out vec4 fragColor;
+void main() {
+    vec4 c = texture(uSrc, vUv);
+    float a = c.a;
+    if (a <= 0.0001) { fragColor = vec4(0.0); return; }
+    vec3 rgb = c.rgb / a;
+    float lum = clamp(dot(rgb, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
+    float cells = mix(240.0, 40.0, clamp(uDotSize, 0.0, 1.0));
+    vec2 g = vUv * cells;
+    vec2 cell = fract(g) - 0.5;
+    float dist = length(cell);
+    float radius = sqrt(clamp(1.0 - lum, 0.0, 1.0)) * 0.62;
+    float dots = 1.0 - smoothstep(radius - 0.08, radius + 0.08, dist);
+    float k = mix(lum, dots, 0.35 + 0.65 * clamp(uContrast, 0.0, 1.0));
+    vec3 tint = rgb / max(lum, 0.001);
+    vec3 outRgb = clamp(tint * k, 0.0, 1.0);
+    fragColor = vec4(outRgb * a, a);
+}
+"""
+
         // ---- onion skin: tinted, semi-transparent adjacent animation frames ----
         private const val ONION_FRAGMENT_SHADER = """#version 300 es
 precision highp float;
@@ -719,6 +810,37 @@ void main() {
     /** Called on the GL thread with the active layer's pixels for a ColorDrop fill. */
     var onColorDropPixels: ((IntArray, Int, Int) -> Unit)? = null
 
+    // ---- colour grading filters (curves / gradient map / chromatic / halftone) ---
+    private var curvesProgram = 0
+    private var gradientProgram = 0
+    private var chromaticProgram = 0
+    private var halftoneProgram = 0
+    private var uCurvesMatrix = -1
+    private var uCurvesSize = -1
+    private var uCurvesSrc = -1
+    private var uCurvesLut = -1
+    private var uGradMatrix = -1
+    private var uGradSize = -1
+    private var uGradSrc = -1
+    private var uGradC0 = -1
+    private var uGradC1 = -1
+    private var uGradC2 = -1
+    private var uGradIntensity = -1
+    private var uChromaMatrix = -1
+    private var uChromaSize = -1
+    private var uChromaSrc = -1
+    private var uChromaDisplace = -1
+    private var uChromaFalloff = -1
+    private var uHalfMatrix = -1
+    private var uHalfSize = -1
+    private var uHalfSrc = -1
+    private var uHalfDotSize = -1
+    private var uHalfContrast = -1
+    private var curveLutTex = 0
+    private var gradC0 = floatArrayOf(0f, 0f, 0f)
+    private var gradC1 = floatArrayOf(0.5f, 0.5f, 0.5f)
+    private var gradC2 = floatArrayOf(1f, 1f, 1f)
+
     // ---- animation onion skin + export -----------------------------------------
     private var onionProgram = 0
     private var uOnionMatrix = -1
@@ -809,6 +931,10 @@ void main() {
 
     /** True while lifted pixels float above the layer (transform in progress). */
     private var selFloating = false
+    private val meshWarp = MeshWarpRenderer()
+    private var selWarpMode = 0
+    private val selMeshPoints = FloatArray(32)
+    private val selUvRect = FloatArray(4)
 
     /** Canvas-space transform of the floating selection. */
     private val selMatrix = FloatArray(16)
@@ -1332,7 +1458,7 @@ void main() {
         }
         layers.release()
 
-        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, blendProgram, shadowProgram, smudgeProgram, pickupProgram, lineProgram, flatProgram, selLiftProgram, selEraseProgram, adjProgram, blurProgram, bloomExtractProgram, bloomCompositeProgram, sharpenProgram, liquifyProgram, onionProgram)) {
+        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, blendProgram, shadowProgram, smudgeProgram, pickupProgram, lineProgram, flatProgram, selLiftProgram, selEraseProgram, adjProgram, blurProgram, bloomExtractProgram, bloomCompositeProgram, sharpenProgram, liquifyProgram, onionProgram, curvesProgram, gradientProgram, chromaticProgram, halftoneProgram)) {
             if (p != 0) GLES30.glDeleteProgram(p)
         }
         brushProgram = 0
@@ -1353,6 +1479,11 @@ void main() {
         sharpenProgram = 0
         liquifyProgram = 0
         onionProgram = 0
+        meshWarp.release()
+        curvesProgram = 0
+        gradientProgram = 0
+        chromaticProgram = 0
+        halftoneProgram = 0
         guideVertexCount = 0
 
         val buffers = intArrayOf(quadVbo, brushQuadVbo, instanceVbo, lineVbo, polyVbo)
@@ -1365,7 +1496,7 @@ void main() {
         lineVbo = 0
         polyVbo = 0
 
-        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex[0], carryTex[1], selMaskTex, selTex, adjSourceTex, blurTexA, blurTexB, refTex, liqTex[0], liqTex[1], tlTex, galTex, textTex, exportTex)
+        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex[0], carryTex[1], selMaskTex, selTex, adjSourceTex, blurTexA, blurTexB, refTex, liqTex[0], liqTex[1], tlTex, galTex, textTex, exportTex, curveLutTex)
         for (t in textures) {
             if (t != 0) GLES30.glDeleteTextures(1, intArrayOf(t), 0)
         }
@@ -1416,6 +1547,7 @@ void main() {
         exportFbo = 0
         exportTex = 0
         exportSize = 0
+        curveLutTex = 0
         liqActive = false
         adjActive = false
         if (selStencilRb != 0) {
@@ -1463,6 +1595,10 @@ void main() {
         sharpenProgram = linkProgram(QUAD_VERTEX_SHADER, SHARPEN_FRAGMENT_SHADER)
         liquifyProgram = linkProgram(QUAD_VERTEX_SHADER, LIQUIFY_FRAGMENT_SHADER)
         onionProgram = linkProgram(QUAD_VERTEX_SHADER, ONION_FRAGMENT_SHADER)
+        curvesProgram = linkProgram(QUAD_VERTEX_SHADER, CURVES_FRAGMENT_SHADER)
+        gradientProgram = linkProgram(QUAD_VERTEX_SHADER, GRADIENT_MAP_FRAGMENT_SHADER)
+        chromaticProgram = linkProgram(QUAD_VERTEX_SHADER, CHROMATIC_FRAGMENT_SHADER)
+        halftoneProgram = linkProgram(QUAD_VERTEX_SHADER, HALFTONE_FRAGMENT_SHADER)
 
         if (brushProgram != 0) {
             uBrushViewProj = GLES30.glGetUniformLocation(brushProgram, "uViewProj")
@@ -1522,6 +1658,35 @@ void main() {
             uAdjSat = GLES30.glGetUniformLocation(adjProgram, "uSat")
             uAdjBright = GLES30.glGetUniformLocation(adjProgram, "uBright")
             uAdjBalance = GLES30.glGetUniformLocation(adjProgram, "uBalance")
+        }
+        if (curvesProgram != 0) {
+            uCurvesMatrix = GLES30.glGetUniformLocation(curvesProgram, "uMatrix")
+            uCurvesSize = GLES30.glGetUniformLocation(curvesProgram, "uSize")
+            uCurvesSrc = GLES30.glGetUniformLocation(curvesProgram, "uSrc")
+            uCurvesLut = GLES30.glGetUniformLocation(curvesProgram, "uLut")
+        }
+        if (gradientProgram != 0) {
+            uGradMatrix = GLES30.glGetUniformLocation(gradientProgram, "uMatrix")
+            uGradSize = GLES30.glGetUniformLocation(gradientProgram, "uSize")
+            uGradSrc = GLES30.glGetUniformLocation(gradientProgram, "uSrc")
+            uGradC0 = GLES30.glGetUniformLocation(gradientProgram, "uC0")
+            uGradC1 = GLES30.glGetUniformLocation(gradientProgram, "uC1")
+            uGradC2 = GLES30.glGetUniformLocation(gradientProgram, "uC2")
+            uGradIntensity = GLES30.glGetUniformLocation(gradientProgram, "uIntensity")
+        }
+        if (chromaticProgram != 0) {
+            uChromaMatrix = GLES30.glGetUniformLocation(chromaticProgram, "uMatrix")
+            uChromaSize = GLES30.glGetUniformLocation(chromaticProgram, "uSize")
+            uChromaSrc = GLES30.glGetUniformLocation(chromaticProgram, "uSrc")
+            uChromaDisplace = GLES30.glGetUniformLocation(chromaticProgram, "uDisplace")
+            uChromaFalloff = GLES30.glGetUniformLocation(chromaticProgram, "uFalloff")
+        }
+        if (halftoneProgram != 0) {
+            uHalfMatrix = GLES30.glGetUniformLocation(halftoneProgram, "uMatrix")
+            uHalfSize = GLES30.glGetUniformLocation(halftoneProgram, "uSize")
+            uHalfSrc = GLES30.glGetUniformLocation(halftoneProgram, "uSrc")
+            uHalfDotSize = GLES30.glGetUniformLocation(halftoneProgram, "uDotSize")
+            uHalfContrast = GLES30.glGetUniformLocation(halftoneProgram, "uContrast")
         }
         if (onionProgram != 0) {
             uOnionMatrix = GLES30.glGetUniformLocation(onionProgram, "uMatrix")
@@ -2330,6 +2495,13 @@ void main() {
             GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA,
             GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA
         )
+        if (selWarpMode != 0) {
+            // Distort / Warp: draw the selection through the 4x4 triangle mesh.
+            System.arraycopy(selMeshPoints, 0, meshWarp.points, 0, 32)
+            meshWarp.draw(selTex, canvasOrtho, canvasW, canvasH, selUvRect)
+            GLES30.glDisable(GLES30.GL_BLEND)
+            return
+        }
         Matrix.multiplyMM(selMvp, 0, canvasOrtho, 0, selMatrix, 0)
         GLES30.glUseProgram(quadProgram)
         GLES30.glUniformMatrix4fv(uQuadMatrix, 1, false, selMvp, 0)
@@ -2429,6 +2601,25 @@ void main() {
         undoManager?.pushPixels(layer.id)
         notifyHistory()
 
+        // Original bounds of the lifted pixels: the UV rect of the warp mesh.
+        var minX = Float.MAX_VALUE
+        var minY = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE
+        var maxY = -Float.MAX_VALUE
+        for (i in 0 until count) {
+            val px = polygon[i * 2]
+            val py = polygon[i * 2 + 1]
+            if (px < minX) minX = px
+            if (px > maxX) maxX = px
+            if (py < minY) minY = py
+            if (py > maxY) maxY = py
+        }
+        selUvRect[0] = minX
+        selUvRect[1] = minY
+        selUvRect[2] = (maxX - minX).coerceAtLeast(1f)
+        selUvRect[3] = (maxY - minY).coerceAtLeast(1f)
+        selWarpMode = 0
+
         // 1. polygon into the vertex buffer (canvas pixels)
         val fb = ByteBuffer.allocateDirect(count * 2 * 4)
             .order(ByteOrder.nativeOrder())
@@ -2515,6 +2706,13 @@ void main() {
     /** Updates the canvas-space transform of the floating selection. */
     fun selectionSetTransform(matrix: FloatArray) {
         System.arraycopy(matrix, 0, selMatrix, 0, 16)
+        compositeDirty = true
+    }
+
+    /** Distort / Warp state of the floating selection (mode 0 uniform, 1 distort, 2 warp). */
+    fun selectionSetWarp(mode: Int, points: FloatArray) {
+        selWarpMode = mode
+        System.arraycopy(points, 0, selMeshPoints, 0, minOf(points.size, 32))
         compositeDirty = true
     }
 
@@ -2634,7 +2832,7 @@ void main() {
     fun adjustmentPreview(kind: Int, params: FloatArray, compare: Boolean) {
         val layer = layers.activeLayer ?: return
         if (!adjActive || layer.isBackground) return
-        if (params.size < 11) return
+        if (params.size < 16) return
         if (!ensureAdjustmentTargets()) {
             blitTexture(adjSourceTex, layer.fbo)
             compositeDirty = true
@@ -2648,6 +2846,10 @@ void main() {
                 2 -> renderBlur(layer.fbo, params[6])
                 3 -> renderBloom(layer.fbo, params[7], params[8], params[9])
                 4 -> renderSharpen(layer.fbo, params[10])
+                5 -> renderCurves(layer.fbo, params)
+                6 -> renderGradientMap(layer.fbo, params)
+                7 -> renderChromatic(layer.fbo, params)
+                8 -> renderHalftone(layer.fbo, params)
                 else -> renderColorAdjust(layer.fbo, params)
             }
         }
@@ -3523,6 +3725,106 @@ void main() {
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         bmp.setPixels(pixels, 0, size, 0, 0, size, size)
         callback(bmp)
+    }
+
+    // =====================================================================
+    // Colour grading filters: curves LUT, gradient map, chromatic, halftone
+    // =====================================================================
+
+    /** Uploads the 256-entry RGBA tone-curve LUT (256x1 GL_RGBA8). */
+    fun setCurveLut(bytes: ByteArray) {
+        if (bytes.size < 256 * 4) return
+        if (curveLutTex == 0) {
+            val ids = IntArray(1)
+            GLES30.glGenTextures(1, ids, 0)
+            curveLutTex = ids[0]
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, curveLutTex)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        }
+        val buf = ByteBuffer.allocateDirect(256 * 4).order(ByteOrder.nativeOrder())
+        buf.put(bytes, 0, 256 * 4)
+        buf.position(0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, curveLutTex)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, 256, 1, 0,
+            GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf
+        )
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        compositeDirty = true
+    }
+
+    /** 3-stop palette for the gradient map filter. */
+    fun setGradientPalette(c0: Int, c1: Int, c2: Int) {
+        gradC0 = floatArrayOf(Color.red(c0) / 255f, Color.green(c0) / 255f, Color.blue(c0) / 255f)
+        gradC1 = floatArrayOf(Color.red(c1) / 255f, Color.green(c1) / 255f, Color.blue(c1) / 255f)
+        gradC2 = floatArrayOf(Color.red(c2) / 255f, Color.green(c2) / 255f, Color.blue(c2) / 255f)
+        compositeDirty = true
+    }
+
+    /** Curves preview (kind 5): the source through the 256x1 LUT. */
+    private fun renderCurves(targetFbo: Int, @Suppress("UNUSED_PARAMETER") params: FloatArray) {
+        if (curvesProgram == 0 || curveLutTex == 0) {
+            blitTexture(adjSourceTex, targetFbo)
+            return
+        }
+        beginFullscreen(curvesProgram, uCurvesMatrix, uCurvesSize, targetFbo)
+        bindTex(0, adjSourceTex)
+        GLES30.glUniform1i(uCurvesSrc, 0)
+        bindTex(1, curveLutTex)
+        GLES30.glUniform1i(uCurvesLut, 1)
+        drawUnitQuad()
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+    }
+
+    /** Gradient map preview (kind 6). */
+    private fun renderGradientMap(targetFbo: Int, params: FloatArray) {
+        if (gradientProgram == 0) {
+            blitTexture(adjSourceTex, targetFbo)
+            return
+        }
+        beginFullscreen(gradientProgram, uGradMatrix, uGradSize, targetFbo)
+        bindTex(0, adjSourceTex)
+        GLES30.glUniform1i(uGradSrc, 0)
+        GLES30.glUniform3f(uGradC0, gradC0[0], gradC0[1], gradC0[2])
+        GLES30.glUniform3f(uGradC1, gradC1[0], gradC1[1], gradC1[2])
+        GLES30.glUniform3f(uGradC2, gradC2[0], gradC2[1], gradC2[2])
+        GLES30.glUniform1f(uGradIntensity, params[11].coerceIn(0f, 1f))
+        drawUnitQuad()
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+    }
+
+    /** Chromatic aberration preview (kind 7). */
+    private fun renderChromatic(targetFbo: Int, params: FloatArray) {
+        if (chromaticProgram == 0) {
+            blitTexture(adjSourceTex, targetFbo)
+            return
+        }
+        beginFullscreen(chromaticProgram, uChromaMatrix, uChromaSize, targetFbo)
+        bindTex(0, adjSourceTex)
+        GLES30.glUniform1i(uChromaSrc, 0)
+        GLES30.glUniform1f(uChromaDisplace, params[12].coerceIn(0f, 1f))
+        GLES30.glUniform1f(uChromaFalloff, params[13].coerceIn(0f, 1f))
+        drawUnitQuad()
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+    }
+
+    /** Comic halftone preview (kind 8). */
+    private fun renderHalftone(targetFbo: Int, params: FloatArray) {
+        if (halftoneProgram == 0) {
+            blitTexture(adjSourceTex, targetFbo)
+            return
+        }
+        beginFullscreen(halftoneProgram, uHalfMatrix, uHalfSize, targetFbo)
+        bindTex(0, adjSourceTex)
+        GLES30.glUniform1i(uHalfSrc, 0)
+        GLES30.glUniform1f(uHalfDotSize, params[14].coerceIn(0f, 1f))
+        GLES30.glUniform1f(uHalfContrast, params[15].coerceIn(0f, 1f))
+        drawUnitQuad()
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
     }
 
     // =====================================================================

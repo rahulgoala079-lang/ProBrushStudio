@@ -234,6 +234,21 @@
         android:visibility="gone">
 
         <TextView
+            android:id="@+id/transformModeUniform"
+            style="@style/TopButton"
+            android:text="@string/warp_mode_uniform" />
+
+        <TextView
+            android:id="@+id/transformModeDistort"
+            style="@style/TopButton"
+            android:text="@string/warp_mode_distort" />
+
+        <TextView
+            android:id="@+id/transformModeWarp"
+            style="@style/TopButton"
+            android:text="@string/warp_mode_warp" />
+
+        <TextView
             android:id="@+id/transformFlipH"
             style="@style/TopButton"
             android:text="@string/transform_flip_h" />
@@ -374,6 +389,12 @@
             android:orientation="horizontal">
 
             <TextView
+                android:id="@+id/adjustPaletteButton"
+                style="@style/TopButton"
+                android:text="@string/curve_palette"
+                android:visibility="gone" />
+
+            <TextView
                 android:id="@+id/adjustmentEye"
                 style="@style/TopButton"
                 android:text="@string/adjustment_eye" />
@@ -393,6 +414,56 @@
                 style="@style/TopButton"
                 android:text="@string/transform_apply" />
         </LinearLayout>
+    </LinearLayout>
+
+    <!-- RGB tone-curve editor card -->
+    <LinearLayout
+        android:id="@+id/curvesCard"
+        android:layout_width="320dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="168dp"
+        android:background="@drawable/bg_popover_obsidian"
+        android:orientation="vertical"
+        android:padding="10dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/curveChannelRgb"
+                style="@style/TopButton"
+                android:text="@string/curve_channel_rgb" />
+
+            <TextView
+                android:id="@+id/curveChannelRed"
+                style="@style/TopButton"
+                android:text="@string/curve_channel_red" />
+
+            <TextView
+                android:id="@+id/curveChannelGreen"
+                style="@style/TopButton"
+                android:text="@string/curve_channel_green" />
+
+            <TextView
+                android:id="@+id/curveChannelBlue"
+                style="@style/TopButton"
+                android:text="@string/curve_channel_blue" />
+
+            <TextView
+                android:id="@+id/curveResetButton"
+                style="@style/TopButton"
+                android:text="@string/adjustment_reset" />
+        </LinearLayout>
+
+        <com.probrush.studio.CurvesView
+            android:id="@+id/curvesView"
+            android:layout_width="match_parent"
+            android:layout_height="180dp" />
     </LinearLayout>
 
     <!-- Bottom drawing-guide editor bar -->
