@@ -72,6 +72,8 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `AnimationAudioManager.kt` | Audio track import, MediaPlayer preview, MP4 mux source |
 | `CropResizeOverlay.kt` | Draggable crop rectangle with corner / edge handles + size pill |
 | `StrokeStabilizer.kt` | 3-stage live stabiliser: one-euro filter, pull-string, window smoothing |
+| `MangaStudio.kt` | Manga bitmap generators: page frame, panel split, speed lines, bubbles |
+| `MangaToolOverlay.kt` | Interactive placement: knife line, focal crosshair, bubble circle |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
 | `ProSlider.kt` | Vertical Procreate slider (tapered thumb) for size and opacity |
@@ -264,6 +266,26 @@ and both lists are offered as Shape / Grain pickers inside the Custom Brush Stud
 brush fragment shader is dual-texture: `uBrushTex` carries the stamp alpha and
 `uGrainTex` the tiled paper grain, so a light press shows grain while a hard press
 fills in smoothly.
+
+## Manga Studio pack
+
+Canvas Actions (wrench) ▸ **Manga Studio** opens a bottom capsule with **Panel Cutter**,
+**Speed Lines**, **Speech Bubbles**, **Screentones** (jumps to the Manga brush category)
+and **Page Border**, plus Apply (✓) / Close (✕). Every tool renders into its own
+"Manga" layer through the text-layer pipeline (`mangaBegin` / `mangaPreview` /
+`mangaApply`), so undo and layer compositing work unchanged.
+
+- **Panel Cutter**: dragging the knife line splits the page with a white manga gutter
+  (16 px horizontal / 12 px vertical) and 4 px black edges; **Page Border** draws the
+  32 px white margin with a 4 px black frame in one tap.
+- **Speed Lines**: Radial Focus Burst, Parallel Speed Lines and Dramatic Flash with
+  density (20–200), inner safe radius and thickness sliders; drag to move the focal
+  crosshair, live preview updates as you go.
+- **Speech Bubbles**: Classic Oval, Thought Cloud, Spiky Shout and Narration Box with a
+  white fill, black ink outline and tail pointer; drag to place, Apply bakes it.
+- **Manga & Screentones** brush category: G-Pen (Manga Inker), Maru-Pen (Fine Detail),
+  Screentone 20%, Screentone 50% and Crosshatch & Gradient Tone (bundled 512 px
+  screentone pattern assets).
 
 ## Selection & Transform bottom bars
 
