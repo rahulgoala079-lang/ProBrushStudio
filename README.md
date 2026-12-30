@@ -75,6 +75,7 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `MangaStudio.kt` | Manga bitmap generators: page frame, panel split, speed lines, bubbles |
 | `CameraTrackManager.kt` | Camera keyframes (zoom/pan/rotation) + 4-frame impact shake |
 | `CameraFrameOverlay.kt` | 16:9 CAM viewfinder border with badge |
+| `SoundFxManager.kt` | Procedural PCM sound effects + brush ASMR (AudioTrack) |
 | `MangaToolOverlay.kt` | Interactive placement: knife line, focal crosshair, bubble circle |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
@@ -294,6 +295,17 @@ padding — all 12 items always fit a 360dp screen with no horizontal clipping.
 - The top toolbar keeps the left tool group inside a HorizontalScrollView while the right
   group (Stabilizer, Brush, Smudge, Eraser, Layers, Color Disc) is pinned, and icons use
   30dp boxes with 4dp spacing, so nothing clips off the right edge on narrow screens.
+
+## Tactile sound effects & brush ASMR
+
+`SoundFxManager` synthesises every cue as a tiny 16-bit mono 44.1 kHz PCM buffer at
+startup and plays it on a background `HandlerThread` with a low-latency `AudioTrack`:
+QuickShape snap (420→680 Hz glass pop), ColorDrop (300→540 Hz droplet), undo / redo
+clicks (260 / 320 Hz), a 500 Hz layer tick, and a looping pink-noise paper scratch whose
+volume follows the stroke velocity and fades out when the finger stops. Both toggles sit
+in **Actions ▸ Prefs** and persist in SharedPreferences — **Sound Effects** (default on)
+and **Brush ASMR (Paper Scratch)** (default off). Playback checks the stream mute /
+ringer state inside try/catch.
 
 ## Layers drawer
 
