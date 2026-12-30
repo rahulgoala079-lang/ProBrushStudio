@@ -28,7 +28,8 @@ class AnimationTimelineView @JvmOverloads constructor(
         val thumb: Bitmap?,
         val hold: Int,
         val active: Boolean,
-        val pinned: Boolean
+        val pinned: Boolean,
+        val keyframe: Boolean = false
     )
 
     var onFrameTap: ((Int) -> Unit)? = null
@@ -64,6 +65,8 @@ class AnimationTimelineView @JvmOverloads constructor(
         textAlign = Paint.Align.CENTER
     }
     private val pinPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FFFFD54A") }
+    private val keyframePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FFFFD54A") }
+    private val keyframePath = android.graphics.Path()
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val rect = RectF()
 
@@ -182,6 +185,19 @@ class AnimationTimelineView @JvmOverloads constructor(
             }
             if (frame.pinned) {
                 canvas.drawCircle(x + 6f * density, top + 6f * density, 2.5f * density, pinPaint)
+            }
+            if (frame.keyframe) {
+                // Keyframe diamond marker (top-left corner).
+                val cx = x + 9f * density
+                val cy = top + 9f * density
+                val r = 4.5f * density
+                keyframePath.reset()
+                keyframePath.moveTo(cx, cy - r)
+                keyframePath.lineTo(cx + r, cy)
+                keyframePath.lineTo(cx, cy + r)
+                keyframePath.lineTo(cx - r, cy)
+                keyframePath.close()
+                canvas.drawPath(keyframePath, keyframePaint)
             }
         }
     }

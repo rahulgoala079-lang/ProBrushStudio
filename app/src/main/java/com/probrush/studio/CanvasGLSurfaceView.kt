@@ -1059,6 +1059,17 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         requestRender()
     }
 
+    /** Applies the interpolated keyframe transform to one layer. */
+    fun setKeyframeTransform(layerId: Int, tx: Float, ty: Float, scale: Float, rotation: Float, opacity: Float) {
+        queueEvent { renderer.setKeyframeTransform(layerId, tx, ty, scale, rotation, opacity) }
+        requestRender()
+    }
+
+    fun clearKeyframeTransform() {
+        queueEvent { renderer.clearKeyframeTransform() }
+        requestRender()
+    }
+
     /** Animation Assist composite rule: only the active frame (+ pins) is visible. */
     fun setAnimationPreview(enabled: Boolean) {
         queueEvent { renderer.setAnimationPreview(enabled) }

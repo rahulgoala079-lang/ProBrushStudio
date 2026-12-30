@@ -97,6 +97,11 @@
         style="@style/PopoverRow"
         android:text="@string/action_timelapse_export" />
 
+    <TextView
+        android:id="@+id/actionExportGif"
+        style="@style/PopoverRow"
+        android:text="@string/anim_export_gif" />
+
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"

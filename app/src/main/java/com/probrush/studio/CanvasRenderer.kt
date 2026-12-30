@@ -607,6 +607,8 @@ uniform sampler2D uMask;
 uniform int uMode;
 uniform float uOpacity;
 uniform int uUseClip;
+uniform vec3 uUvRowX;
+uniform vec3 uUvRowY;
 
 out vec4 fragColor;
 
@@ -627,8 +629,17 @@ vec3 blendColor(vec3 dc, vec3 sc, int mode) {
 }
 
 void main() {
-    vec4 s = texture(uSrc, vUv);
+    // Keyframe tweening: sample the layer through its inverse UV transform.
+    vec2 luv = vec2(
+        dot(uUvRowX.xy, vUv - 0.5) + 0.5 + uUvRowX.z,
+        dot(uUvRowY.xy, vUv - 0.5) + 0.5 + uUvRowY.z
+    );
     vec4 d = texture(uDst, vUv);
+    if (luv.x < 0.0 || luv.x > 1.0 || luv.y < 0.0 || luv.y > 1.0) {
+        fragColor = vec4(d.rgb, d.a);
+        return;
+    }
+    vec4 s = texture(uSrc, luv);
 
     float mask = 1.0;
     if (uUseClip == 1) {
@@ -855,6 +866,11 @@ void main() {
     private var pinnedBgId = -1
     private var pinnedFgId = -1
     private var animationPreview = false
+    private var uBlendUvX = -1
+    private var uBlendUvY = -1
+    private var keyframeLayerId = -1
+    private val keyframeUv = FloatArray(6)
+    private var keyframeOpacity = 1f
 
     /** 64x64 white-backed frame thumbnail for the animation timeline strip. */
     var onFrameThumbnail: ((Int, Bitmap) -> Unit)? = null
@@ -1628,6 +1644,8 @@ void main() {
             uBlendMatrix = GLES30.glGetUniformLocation(blendProgram, "uMatrix")
             uBlendSize = GLES30.glGetUniformLocation(blendProgram, "uSize")
             uBlendSrc = GLES30.glGetUniformLocation(blendProgram, "uSrc")
+            uBlendUvX = GLES30.glGetUniformLocation(blendProgram, "uUvRowX")
+            uBlendUvY = GLES30.glGetUniformLocation(blendProgram, "uUvRowY")
             uBlendDst = GLES30.glGetUniformLocation(blendProgram, "uDst")
             uBlendMask = GLES30.glGetUniformLocation(blendProgram, "uMask")
             uBlendMode = GLES30.glGetUniformLocation(blendProgram, "uMode")
@@ -2441,7 +2459,15 @@ void main() {
 
             GLES30.glUniform1i(uBlendMode, layer.blendMode.id)
             val primaryFade = if (blendPrimary && onionOn && layer.id == layers.activeLayerId) 0.8f else 1f
-            GLES30.glUniform1f(uBlendOpacity, layer.opacity * primaryFade)
+            if (layer.id == keyframeLayerId) {
+                GLES30.glUniform3f(uBlendUvX, keyframeUv[0], keyframeUv[1], keyframeUv[2])
+                GLES30.glUniform3f(uBlendUvY, keyframeUv[3], keyframeUv[4], keyframeUv[5])
+                GLES30.glUniform1f(uBlendOpacity, layer.opacity * keyframeOpacity)
+            } else {
+                GLES30.glUniform3f(uBlendUvX, 1f, 0f, 0f)
+                GLES30.glUniform3f(uBlendUvY, 0f, 1f, 0f)
+                GLES30.glUniform1f(uBlendOpacity, layer.opacity * primaryFade)
+            }
             GLES30.glUniform1i(uBlendClip, if (layer.isClipped) 1 else 0)
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 6)
 
@@ -3583,6 +3609,43 @@ void main() {
     fun setAnimationPreview(enabled: Boolean) {
         if (animationPreview != enabled) {
             animationPreview = enabled
+            compositeDirty = true
+        }
+    }
+
+    /**
+     * Keyframe motion tweening for one layer: translation in canvas pixels, scale,
+     * rotation in degrees and opacity. The layer is sampled through the inverse
+     * transform in the blend shader, so playback never redraws a frame.
+     */
+    fun setKeyframeTransform(
+        layerId: Int,
+        txPx: Float,
+        tyPx: Float,
+        scale: Float,
+        rotationDeg: Float,
+        opacity: Float
+    ) {
+        keyframeLayerId = layerId
+        val sc = scale.coerceAtLeast(0.01f)
+        val rad = Math.toRadians(rotationDeg.toDouble())
+        val c = kotlin.math.cos(rad).toFloat()
+        val sn = kotlin.math.sin(rad).toFloat()
+        val tx = txPx / canvasW
+        val ty = tyPx / canvasH
+        keyframeUv[0] = c / sc
+        keyframeUv[1] = sn / sc
+        keyframeUv[2] = -(c * tx + sn * ty) / sc
+        keyframeUv[3] = -sn / sc
+        keyframeUv[4] = c / sc
+        keyframeUv[5] = (sn * tx - c * ty) / sc
+        keyframeOpacity = opacity.coerceIn(0f, 1f)
+        compositeDirty = true
+    }
+
+    fun clearKeyframeTransform() {
+        if (keyframeLayerId != -1) {
+            keyframeLayerId = -1
             compositeDirty = true
         }
     }

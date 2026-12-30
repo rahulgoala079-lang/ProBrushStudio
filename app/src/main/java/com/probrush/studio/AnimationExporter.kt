@@ -41,6 +41,12 @@ class AnimationExporter(private val context: Context) {
     private var outFile: File? = null
     private var active = false
 
+    // ---- animated GIF (pure Kotlin GifEncoder) ---------------------------------
+    private var gifEncoder: GifEncoder? = null
+    private var gifStream: FileOutputStream? = null
+    private var gifFile: File? = null
+    private var gifActive = false
+
     fun begin(width: Int, height: Int, fps: Int): Boolean {
         cancel()
         return try {
@@ -136,6 +142,107 @@ class AnimationExporter(private val context: Context) {
             null
         }
         onDone(uri)
+    }
+
+    /** Starts an animated GIF export (frames are streamed with [pushGifFrame]). */
+    fun beginGif(width: Int, height: Int, fps: Int): Boolean {
+        cancelGif()
+        return try {
+            val file = File(context.cacheDir, "animation_export.gif")
+            if (file.exists()) file.delete()
+            val stream = FileOutputStream(file)
+            gifEncoder = GifEncoder(stream, width, height, fps, loop = true, transparent = false)
+            gifStream = stream
+            gifFile = file
+            gifActive = true
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "gif begin failed", e)
+            cancelGif()
+            false
+        }
+    }
+
+    fun pushGifFrame(bitmap: Bitmap) {
+        if (!gifActive) return
+        try {
+            gifEncoder?.addFrame(bitmap)
+        } catch (e: Exception) {
+            Log.e(TAG, "gif frame failed", e)
+        }
+    }
+
+    fun finishGif(onDone: (Uri?) -> Unit) {
+        if (!gifActive) {
+            onDone(null)
+            return
+        }
+        gifActive = false
+        val uri = try {
+            gifEncoder?.finish()
+            gifStream?.close()
+            val file = gifFile
+            if (file != null && file.exists() && file.length() > 0) saveToPictures(file) else null
+        } catch (e: Exception) {
+            Log.e(TAG, "gif finish failed", e)
+            null
+        }
+        gifEncoder = null
+        gifStream = null
+        onDone(uri)
+    }
+
+    fun cancelGif() {
+        gifActive = false
+        try {
+            gifStream?.close()
+        } catch (e: Exception) {
+            // ignore
+        }
+        gifEncoder = null
+        gifStream = null
+    }
+
+    /** Saves the GIF to Pictures/ProBrushStudio through MediaStore. */
+    private fun saveToPictures(file: File): Uri? {
+        val name = "ProBrushStudio_Animation_" + System.currentTimeMillis() + ".gif"
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/gif")
+                    put(
+                        MediaStore.Images.Media.RELATIVE_PATH,
+                        Environment.DIRECTORY_PICTURES + "/ProBrushStudio"
+                    )
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val resolver = context.contentResolver
+                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: return null
+                resolver.openOutputStream(uri)?.use { out ->
+                    file.inputStream().use { it.copyTo(out) }
+                }
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                uri
+            } else {
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                    "ProBrushStudio"
+                )
+                if (!dir.exists() && !dir.mkdirs()) return null
+                val target = File(dir, name)
+                file.inputStream().use { input ->
+                    FileOutputStream(target).use { input.copyTo(it) }
+                }
+                Uri.fromFile(target)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "saving gif failed", e)
+            null
+        }
     }
 
     fun cancel() {

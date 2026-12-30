@@ -49,6 +49,7 @@ import kotlin.math.roundToInt
 class MainActivity : ComponentActivity() {
 
     companion object {
+        private const val GIF_EXPORT_SIZE = 480
         const val EXTRA_PROJECT_ID = "projectId"
         const val EXTRA_WIDTH = "width"
         const val EXTRA_HEIGHT = "height"
@@ -120,6 +121,7 @@ class MainActivity : ComponentActivity() {
 
     // Animation Assist (Step 12)
     private val animation = AnimationManager()
+    private val keyframes = KeyframeAnimator()
     private val animationExporter by lazy { AnimationExporter(this) }
     private lateinit var animationTimeline: View
     private lateinit var animPlayButton: TextView
@@ -138,6 +140,7 @@ class MainActivity : ComponentActivity() {
     private var animPlayIndex = 0
     private var animPlayDirection = 1
     private var animExporting = false
+    private var animExportGif = false
     private var frameOptionsPopup: PopupWindow? = null
     private var animBlendToggle: TextView? = null
     private val textTool = TextToolManager()
@@ -725,6 +728,10 @@ class MainActivity : ComponentActivity() {
             popup.dismiss()
             exportTimeLapse()
         }
+        content.findViewById<TextView>(R.id.actionExportGif).setOnClickListener {
+            popup.dismiss()
+            exportGifAnimation()
+        }
         content.findViewById<TextView>(R.id.actionReference).text =
             (if (referenceVisible) "\u2713  " else "    ") + getString(R.string.action_reference)
         content.findViewById<TextView>(R.id.actionDrawingGuide).text =
@@ -1239,10 +1246,13 @@ class MainActivity : ComponentActivity() {
             if (index in frames.indices) {
                 val frame = frames[index]
                 if (animation.playing) stopAnimationPlayback()
-                if (frame.isActive) {
+                if (animation.keyframeMode) {
+                    toggleKeyframeAt(frame, index)
+                } else if (frame.isActive) {
                     showFrameOptionsPopover(frame, animTimeline)
                 } else {
                     canvasView.setActiveLayer(frame.id)
+                    applyKeyframeForFrame(frame.id, index)
                     applyOnionSkin()
                     rebuildFrameStrip()
                 }
@@ -1294,7 +1304,7 @@ class MainActivity : ComponentActivity() {
     private fun rebuildFrameStrip() {
         val layers = stripLayers()
         val items = ArrayList<AnimationTimelineView.Frame>(layers.size)
-        for (frame in layers) {
+        for ((layerIndex, frame) in layers.withIndex()) {
             items.add(
                 AnimationTimelineView.Frame(
                     layerId = frame.id,
@@ -1302,7 +1312,8 @@ class MainActivity : ComponentActivity() {
                     hold = animation.holdFor(frame.id),
                     active = frame.isActive,
                     pinned = frame.id == animation.pinnedBackgroundId ||
-                        frame.id == animation.pinnedForegroundId
+                        frame.id == animation.pinnedForegroundId,
+                    keyframe = keyframes.hasKeyframe(frame.id, layerIndex)
                 )
             )
         }
@@ -1402,6 +1413,94 @@ class MainActivity : ComponentActivity() {
         rebuildFrameStrip()
     }
 
+    /** Keyframe mode: tap a frame to add / remove a keyframe for that layer. */
+    private fun toggleKeyframeAt(frame: LayerInfo, frameIndex: Int) {
+        if (keyframes.hasKeyframe(frame.id, frameIndex)) {
+            keyframes.removeKeyframe(frame.id, frameIndex)
+            Toast.makeText(this, R.string.keyframe_removed, Toast.LENGTH_SHORT).show()
+        } else {
+            val current = keyframes.sample(frame.id, frameIndex)
+                ?: floatArrayOf(0f, 0f, 1f, 0f, 1f)
+            showKeyframeEditor(frame, frameIndex, current)
+            Toast.makeText(this, R.string.keyframe_added, Toast.LENGTH_SHORT).show()
+        }
+        rebuildFrameStrip()
+        applyKeyframeForFrame(frame.id, frameIndex)
+    }
+
+    /** Five-slider editor for a keyframe's transform (X, Y, Scale, Rotation, Opacity). */
+    private fun showKeyframeEditor(frame: LayerInfo, frameIndex: Int, values: FloatArray) {
+        val density = resources.displayMetrics.density
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((20f * density).toInt(), (8f * density).toInt(), (20f * density).toInt(), 0)
+        }
+        val labels = intArrayOf(
+            R.string.keyframe_translate_x, R.string.keyframe_translate_y,
+            R.string.keyframe_scale, R.string.keyframe_rotation, R.string.keyframe_opacity
+        )
+        val mins = floatArrayOf(-1024f, -1024f, 0.1f, -180f, 0f)
+        val maxs = floatArrayOf(1024f, 1024f, 3f, 180f, 1f)
+        val state = values.copyOf()
+        val seeks = ArrayList<SeekBar>()
+        val labelViews = ArrayList<TextView>()
+
+        fun fmt(i: Int): String = when (i) {
+            0, 1 -> state[i].roundToInt().toString() + " px"
+            2 -> (state[i] * 100f).roundToInt().toString() + "%"
+            3 -> state[i].roundToInt().toString() + "\u00B0"
+            else -> (state[i] * 100f).roundToInt().toString() + "%"
+        }
+
+        for (i in 0 until 5) {
+            val label = TextView(this)
+            label.text = getString(labels[i]) + "  " + fmt(i)
+            label.setTextColor(Color.parseColor("#FFECECF0"))
+            label.textSize = 12f
+            box.addView(label)
+            labelViews.add(label)
+            val seek = SeekBar(this)
+            seek.max = 100
+            seek.progress = ((state[i] - mins[i]) / (maxs[i] - mins[i]) * 100f).roundToInt().coerceIn(0, 100)
+            box.addView(seek)
+            seeks.add(seek)
+        }
+        for (i in 0 until 5) {
+            seeks[i].setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    state[i] = mins[i] + (maxs[i] - mins[i]) * (progress / 100f)
+                    labelViews[i].text = getString(labels[i]) + "  " + fmt(i)
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.keyframe_title) + "  " + frame.name)
+            .setView(box)
+            .setPositiveButton(R.string.dialog_ok) { _, _ ->
+                keyframes.setKeyframe(frame.id, frameIndex, state[0], state[1], state[2], state[3], state[4])
+                rebuildFrameStrip()
+                applyKeyframeForFrame(frame.id, frameIndex)
+            }
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .show()
+    }
+
+    /** Applies the interpolated keyframe transform of [layerId] at [frameIndex]. */
+    private fun applyKeyframeForFrame(layerId: Int, frameIndex: Int) {
+        val sample = keyframes.sample(layerId, frameIndex)
+        if (sample == null) {
+            canvasView.clearKeyframeTransform()
+        } else {
+            canvasView.setKeyframeTransform(
+                layerId, sample[0], sample[1], sample[2], sample[3], sample[4]
+            )
+        }
+    }
+
     /** Re-renders the 64x64 white-backed preview of every frame in the timeline. */
     private fun refreshFrameThumbs() {
         if (!animation.active) return
@@ -1451,6 +1550,7 @@ class MainActivity : ComponentActivity() {
             animPlayIndex = animPlayIndex.coerceIn(0, frames.size - 1)
             val frame = frames[animPlayIndex]
             canvasView.setActiveLayer(frame.id)
+            applyKeyframeForFrame(frame.id, animPlayIndex)
             val hold = animation.holdFor(frame.id)
             animHandler.postDelayed(this, (1000L / animation.fps.coerceIn(1, 30)) * hold)
 
@@ -1555,6 +1655,22 @@ class MainActivity : ComponentActivity() {
             animSettingsPopup?.dismiss()
             exportAnimation()
         }
+        content.findViewById<TextView>(R.id.animExportGifButton).setOnClickListener {
+            animSettingsPopup?.dismiss()
+            exportGifAnimation()
+        }
+        val keyframeToggle = content.findViewById<TextView>(R.id.animKeyframeToggle)
+        keyframeToggle.text = (if (animation.keyframeMode) "\u2713  " else "    ") +
+            getString(R.string.anim_keyframe_mode)
+        keyframeToggle.setOnClickListener {
+            animation.keyframeMode = !animation.keyframeMode
+            keyframeToggle.text = (if (animation.keyframeMode) "\u2713  " else "    ") +
+                getString(R.string.anim_keyframe_mode)
+            if (!animation.keyframeMode) {
+                canvasView.clearKeyframeTransform()
+                rebuildFrameStrip()
+            }
+        }
 
         val density = resources.displayMetrics.density
         val popup = PopupWindow(content, (272f * density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT, true)
@@ -1580,14 +1696,28 @@ class MainActivity : ComponentActivity() {
     // ---- animation MP4 export ----------------------------------------------------
 
     private fun exportAnimation() {
+        exportAnimationInternal(gif = false)
+    }
+
+    private fun exportGifAnimation() {
+        exportAnimationInternal(gif = true)
+    }
+
+    private fun exportAnimationInternal(gif: Boolean) {
         if (animExporting) return
         val frames = frameLayers()
         if (frames.isEmpty()) return
         stopAnimationPlayback()
         animExporting = true
+        animExportGif = gif
         Toast.makeText(this, R.string.anim_exporting, Toast.LENGTH_SHORT).show()
 
-        if (!animationExporter.begin(AnimationExporter.SIZE, AnimationExporter.SIZE, animation.fps)) {
+        val started = if (gif) {
+            animationExporter.beginGif(GIF_EXPORT_SIZE, GIF_EXPORT_SIZE, animation.fps)
+        } else {
+            animationExporter.begin(AnimationExporter.SIZE, AnimationExporter.SIZE, animation.fps)
+        }
+        if (!started) {
             animExporting = false
             Toast.makeText(this, R.string.anim_export_failed, Toast.LENGTH_SHORT).show()
             return
@@ -1600,7 +1730,7 @@ class MainActivity : ComponentActivity() {
     private fun renderAnimationFrame(ids: List<Int>, holds: List<Int>, index: Int) {
         if (index >= ids.size) {
             Thread {
-                animationExporter.finish { uri ->
+                val done: (android.net.Uri?) -> Unit = { uri ->
                     animExporting = false
                     if (uri == null) {
                         Toast.makeText(this, R.string.anim_export_failed, Toast.LENGTH_SHORT).show()
@@ -1615,13 +1745,19 @@ class MainActivity : ComponentActivity() {
                             .show()
                     }
                 }
+                if (animExportGif) animationExporter.finishGif(done)
+                else animationExporter.finish(done)
             }.start()
             return
         }
         val hold = holds[index].coerceIn(1, 24)
-        canvasView.renderFrameForExport(ids[index], AnimationExporter.SIZE) { bitmap ->
+        val size = if (animExportGif) GIF_EXPORT_SIZE else AnimationExporter.SIZE
+        canvasView.renderFrameForExport(ids[index], size) { bitmap ->
             Thread {
-                for (h in 0 until hold) animationExporter.pushFrame(bitmap)
+                for (h in 0 until hold) {
+                    if (animExportGif) animationExporter.pushGifFrame(bitmap)
+                    else animationExporter.pushFrame(bitmap)
+                }
                 runOnUiThread { renderAnimationFrame(ids, holds, index + 1) }
             }.start()
         }

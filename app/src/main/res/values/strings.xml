@@ -101,6 +101,16 @@
     <string name="anim_add_frame">+ Frame</string>
     <string name="anim_mode">Playback Mode</string>
     <string name="anim_export">Export Animation (MP4)</string>
+    <string name="anim_export_gif">Export Animated GIF</string>
+    <string name="anim_keyframe_mode">Keyframe Mode</string>
+    <string name="keyframe_title">Keyframe</string>
+    <string name="keyframe_translate_x">Translate X</string>
+    <string name="keyframe_translate_y">Translate Y</string>
+    <string name="keyframe_scale">Scale</string>
+    <string name="keyframe_rotation">Rotation</string>
+    <string name="keyframe_opacity">Opacity</string>
+    <string name="keyframe_added">Keyframe set</string>
+    <string name="keyframe_removed">Keyframe removed</string>
     <string name="anim_duplicate">Duplicate Frame</string>
     <string name="anim_hold">Hold Duration</string>
     <string name="anim_delete">Delete Frame</string>

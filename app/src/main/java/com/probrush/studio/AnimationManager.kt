@@ -28,6 +28,9 @@ class AnimationManager {
     /** Draws the active frame slightly transparent so the onion skin shows through. */
     var blendPrimary = false
 
+    /** Keyframe motion tweening mode: tapping a frame toggles its keyframe. */
+    var keyframeMode = false
+
     var playbackMode: PlaybackMode = PlaybackMode.LOOP
 
     /** Layer pinned as a static background (drawn at 100% behind every frame), -1 none. */

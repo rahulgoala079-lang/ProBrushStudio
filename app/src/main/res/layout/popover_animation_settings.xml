@@ -56,6 +56,16 @@
         android:text="@string/anim_mode" />
 
     <TextView
+        android:id="@+id/animKeyframeToggle"
+        style="@style/PopoverRow"
+        android:text="@string/anim_keyframe_mode" />
+
+    <TextView
+        android:id="@+id/animExportGifButton"
+        style="@style/PopoverRow"
+        android:text="@string/anim_export_gif" />
+
+    <TextView
         android:id="@+id/animExportButton"
         style="@style/PopoverRow"
         android:text="@string/anim_export" />
