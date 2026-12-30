@@ -235,6 +235,17 @@ Share dialog at the end.
   and `AnimationExporter` muxes the audio track (MediaExtractor -> MediaMuxer) into the
   exported MP4.
 
+## Gallery: card taps & Select mode
+
+Tapping an artwork card (or its thumbnail) opens the project straight away: the adapter
+sets its own `OnClickListener` on both the card and the thumbnail image, and the
+press-scale `OnTouchListener` always returns `false`, so the click fires on the first
+tap. The `•••` button keeps its own listener for the context menu.
+
+A **Select** pill sits next to `+` in the header: in Select mode every card shows a
+tick badge and taps toggle it, a bottom bar shows `N selected` with **Cancel** and
+**Delete (N)**, and Back leaves Select mode before closing the app.
+
 ## Gallery UI
 
 A 56dp header pairs the 26sp `Gallery` title with a glowing 38dp `#0A84FF` + pill (spring
