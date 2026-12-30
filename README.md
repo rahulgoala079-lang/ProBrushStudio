@@ -295,6 +295,19 @@ padding — all 12 items always fit a 360dp screen with no horizontal clipping.
   group (Stabilizer, Brush, Smudge, Eraser, Layers, Color Disc) is pinned, and icons use
   30dp boxes with 4dp spacing, so nothing clips off the right edge on narrow screens.
 
+## Layers drawer
+
+Rows follow the Procreate look: the active layer gets a `#0A84FF` pill, the thumbnail is
+44x34dp, a blend-mode short code (N, M, S, O, A, Cd, Dk, Cb, Lb, Lt, Lc, Sl, Hl, Di, Ex,
+Hu, Sa, Co, Lu) sits next to the visibility checkbox, and clipped layers show a `↳`.
+Tapping the blend letter opens an inline accordion with an Opacity slider and the full
+list of **18 GPU blend modes** (Normal, Multiply, Darken, Color Burn, Linear Burn,
+Lighten, Screen, Color Dodge, Add, Lighter Color, Overlay, Soft Light, Hard Light,
+Difference, Exclusion, Hue, Saturation, Color, Luminosity) implemented in the `#version
+300 es` blend shader. Swiping a row left reveals **Lock | Dup | Del**. A pinned
+**Background color** row at the bottom of the drawer opens the colour picker for the
+canvas background and has its own visibility checkbox.
+
 ## Layer Options modal & layer naming
 
 Tapping a layer opens an obsidian glass card (`#F21C1C1E`, 22dp corners, 1dp `#38383C`)
