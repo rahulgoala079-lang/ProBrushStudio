@@ -68,6 +68,7 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `QuickMenuView.kt` | Radial 6-slice QuickMenu (tap / flick / long-press reassign) |
 | `PressureCurveView.kt` | 180x120dp pressure / velocity response curve (3 handles, 256 LUT) |
 | `BrushAssetLoader.kt` | Loads bundled 512x512 brush shape + grain PNGs from assets/brushes |
+| `GalleryAdapter.kt` | Elevated artwork cards: white-composited thumbs, press scale, ••• menu |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
 | `ProSlider.kt` | Vertical Procreate slider (tapered thumb) for size and opacity |
@@ -193,6 +194,22 @@ Share dialog at the end.
   pinch-scales / rotates with two; ✓ rasterises it onto the layer, ✕ removes it.
 - **First launch** — when the gallery is empty, "Artwork 1" (2048×2048, white) is
   created automatically so the app never opens to a blank gallery.
+
+## Gallery UI
+
+A 56dp header pairs the 26sp `Gallery` title with a glowing 38dp `#0A84FF` + pill (spring
+bounce on press). Artwork cards (`item_gallery_artwork.xml`) show the thumbnail
+composited over white inside a 14dp card with a 1dp `#2C2C2E` hairline and elevation,
+the bold title with a `•••` More button, and muted `2048 × 2048 px · dd/MM HH:mm`
+metadata. Cards press to 0.96 and spring back with a haptic tick; opening a canvas uses
+a fade transition (`overrideActivityTransition` on API 34+).
+
+All gallery dialogs are custom glassmorphic cards (`#F21C1C1E`, 22dp corners, 1dp
+`#38383C` border) over a `#80000000` dim: the artwork context menu (Duplicate, Share PNG,
+Rename, Delete with 20dp vector icons), the rename modal (auto-focused rounded EditText
++ blue Save pill), the delete confirmation (dark Cancel + red Delete pills) and the
+`+` New Canvas sheet (Screen Size, Square, 4K Ultra HD, A4 Print, Custom Canvas), each
+springing in from 0.85 to 1.0. `AlertDialog` is no longer used anywhere in the gallery.
 
 ## Bundled brush assets (shapes + grains)
 
