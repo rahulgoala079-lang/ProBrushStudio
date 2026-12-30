@@ -43,6 +43,9 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `SelectionManager.kt` | Selection polygon, bounds, transform state and hit testing |
 | `SelectionOverlayView.kt` | Marching ants, transform bounding box, 8 handles + rotation handle |
 | `AdjustmentManager.kt` | Live HSB / colour-balance parameter state for the adjustment preview |
+| `PhotoImportManager.kt` | Gallery photo decode with `inSampleSize` downscaling to 2048 px |
+| `ReferenceWindowView.kt` | Floating reference card: canvas overview / reference photo + eyedropper |
+| `DrawingGuideOverlay.kt` | Zoom-aware 2D grid, isometric and 1-point perspective guides |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
 | `ProSlider.kt` | Vertical Procreate slider (tapered thumb) for size and opacity |
@@ -128,6 +131,26 @@ instances (mirrored or rotated about the canvas centre) before the single instan
 draw call, so all copies render together. The guide lines are a screen-space overlay
 (`#8038BDF8`, drawn with a tiny line shader over the viewport) — they never touch the
 layer FBOs or the exported PNG.
+
+## Step 8: photo import, reference window, drawing guides
+
+All three live in the Canvas Actions (wrench) popover.
+
+- **Insert a Photo** — `ActivityResultContracts.GetContent("image/*")`; the image is
+  decoded with `inSampleSize` and scaled to at most 2048 px, uploaded as a
+  `GL_TEXTURE_2D` onto a new layer above the active one, then lifted straight into the
+  Step 6 transform box so it can be moved / scaled / rotated before Apply.
+- **Reference** — a draggable, resizable dark card (`#F21E1E20`, 16dp, `#2C2C2E` border)
+  with two modes: **Canvas** (live 256x256 overview of the composited artwork, refreshed
+  every 700 ms) and **Image** (a picked photo with pinch-zoom / pan inside the card and
+  a tap eyedropper that sets the brush colour). Close with the ✕ on its title bar.
+- **Drawing Guide / Edit Drawing Guide** — a screen-space overlay (never baked into a
+  layer or the PNG): **2D Grid**, **Isometric** (30°/150°) and **1-Point Perspective**
+  with a draggable vanishing point, plus a bottom bar for grid size, opacity and colour.
+  Guides follow pan / zoom / rotation because they are drawn through the camera matrix.
+
+Back closes the guide editor, then the reference window, then any popover, before the
+double-back exit.
 
 ## Colour adjustments (Step 7)
 
