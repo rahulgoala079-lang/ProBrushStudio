@@ -34,22 +34,13 @@
         android:textColor="@color/text_primary"
         android:textSize="14sp" />
 
-    <HorizontalScrollView
-        android:id="@+id/animFrameScroll"
+    <com.probrush.studio.AnimationTimelineView
+        android:id="@+id/animTimeline"
         android:layout_width="0dp"
-        android:layout_height="wrap_content"
+        android:layout_height="44dp"
         android:layout_marginStart="8dp"
         android:layout_marginEnd="8dp"
-        android:layout_weight="1"
-        android:scrollbars="none">
-
-        <LinearLayout
-            android:id="@+id/animFrameStrip"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal" />
-    </HorizontalScrollView>
+        android:layout_weight="1" />
 
     <TextView
         android:id="@+id/animAddFrame"

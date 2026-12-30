@@ -5,6 +5,9 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.util.AttributeSet
+import androidx.dynamicanimation.animation.FloatValueHolder
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.max
@@ -50,6 +53,10 @@ class ProSlider @JvmOverloads constructor(
     }
 
     private val thumbPath = Path()
+
+    private val thumbHolder = FloatValueHolder(1f)
+    private var thumbScale = 1f
+    private var thumbSpring: SpringAnimation? = null
     private var tracking = false
 
     private fun topY(): Float = endPad
@@ -72,9 +79,9 @@ class ProSlider @JvmOverloads constructor(
             trackWidth / 2f, trackWidth / 2f, fillPaint
         )
 
-        // Tapered lens thumb.
-        val hw = thumbWidth / 2f
-        val hh = thumbHeight / 2f
+        // Tapered lens thumb (spring-scaled while dragging).
+        val hw = thumbWidth / 2f * thumbScale
+        val hh = thumbHeight / 2f * thumbScale
         thumbPath.reset()
         thumbPath.moveTo(cx, y - hh)
         thumbPath.cubicTo(cx + hw, y - hh * 0.45f, cx + hw, y + hh * 0.45f, cx, y + hh)
@@ -89,12 +96,14 @@ class ProSlider @JvmOverloads constructor(
                 parent?.requestDisallowInterceptTouchEvent(true)
                 tracking = true
                 onTrackingChanged?.invoke(true)
+                animateThumb(1.25f)
                 updateFromTouch(event.y)
             }
             MotionEvent.ACTION_MOVE -> if (tracking) updateFromTouch(event.y)
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (tracking) {
                     tracking = false
+                    animateThumb(1f)
                     onTrackingChanged?.invoke(false)
                     performClick()
                 }
@@ -106,6 +115,24 @@ class ProSlider @JvmOverloads constructor(
     override fun performClick(): Boolean {
         super.performClick()
         return true
+    }
+
+    /** Springs the thumb between 1.0 and 1.25 while the slider is being dragged. */
+    private fun animateThumb(target: Float) {
+        if (thumbSpring == null) {
+            thumbSpring = SpringAnimation(thumbHolder).apply {
+                setSpring(
+                    SpringForce()
+                        .setStiffness(SpringForce.STIFFNESS_MEDIUM)
+                        .setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCE)
+                )
+                addUpdateListener { _, value, _ ->
+                    thumbScale = value
+                    invalidate()
+                }
+            }
+        }
+        thumbSpring?.animateToFinalPosition(target)
     }
 
     private fun updateFromTouch(touchY: Float) {

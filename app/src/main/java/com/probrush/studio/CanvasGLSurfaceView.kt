@@ -339,6 +339,21 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     // ---- pinch-to-fit -----------------------------------------------------------
     private var gestureStartZoom = 1f
     private var fitAnimator: ValueAnimator? = null
+    private var fitSpring: androidx.dynamicanimation.animation.SpringAnimation? = null
+    private var flingAnimator: ValueAnimator? = null
+
+    // gesture velocity tracking for camera momentum
+    private var gestureVelX = 0f
+    private var gestureVelY = 0f
+    private var lastGestureTime = 0L
+
+    // Choreographer-synced render requests (one render per vsync)
+    private val choreographer = android.view.Choreographer.getInstance()
+    private var renderScheduled = false
+    private val vsyncCallback = android.view.Choreographer.FrameCallback {
+        renderScheduled = false
+        requestRender()
+    }
 
     // ---- gesture baseline ------------------------------------------------------
     private var gestureValid = false
@@ -616,7 +631,12 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
             return
         }
         maxPointers = max(maxPointers, event.pointerCount)
-        if (mode != MODE_GESTURE) gestureStartZoom = camera.zoom
+        if (mode != MODE_GESTURE) {
+            gestureStartZoom = camera.zoom
+            gestureVelX = 0f
+            gestureVelY = 0f
+            lastGestureTime = 0L
+        }
 
         if (mode == MODE_SHAPE_EDIT) {
             // Second finger while editing a QuickShape line: snap the angle to 15 degrees.
@@ -1092,7 +1112,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
                         }
                     }
                 } else {
-                    maybeSnapToFit()
+                    if (!maybeSnapToFit()) startFling(gestureVelX, gestureVelY)
                 }
             }
             MODE_DRAW -> {
@@ -1267,6 +1287,16 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
 
         camera.applyGesture(prevFocalX, prevFocalY, gFocalX, gFocalY, zoomFactor, angleDelta)
 
+        // Focal-point velocity for the release momentum.
+        val dt = event.eventTime - lastGestureTime
+        if (dt > 0 && lastGestureTime != 0L) {
+            val vx = (gFocalX - prevFocalX) / dt * 1000f
+            val vy = (gFocalY - prevFocalY) / dt * 1000f
+            gestureVelX = gestureVelX * 0.55f + vx * 0.45f
+            gestureVelY = gestureVelY * 0.55f + vy * 0.45f
+        }
+        lastGestureTime = event.eventTime
+
         if (abs(gFocalX - prevFocalX) > touchSlop * 0.3f ||
             abs(gFocalY - prevFocalY) > touchSlop * 0.3f ||
             abs(angleDelta) > 0.06f ||
@@ -1274,7 +1304,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         ) {
             gestureMoved = true
         }
-        requestRender()
+        requestRenderVsync()
     }
 
     // =====================================================================
@@ -1495,9 +1525,39 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     // =====================================================================
 
     /** A quick pinch-in (zoom falls by more than ~38%) springs the canvas back to fit. */
-    private fun maybeSnapToFit() {
-        if (camera.zoom >= gestureStartZoom * 0.62f) return
+    /** Schedules a render on the next vsync (no duplicate renders per frame). */
+    private fun requestRenderVsync() {
+        if (renderScheduled) return
+        renderScheduled = true
+        choreographer.postFrameCallback(vsyncCallback)
+    }
+
+    private fun maybeSnapToFit(): Boolean {
+        if (camera.zoom >= gestureStartZoom * 0.62f) return false
         animateCameraToFit()
+        return true
+    }
+
+    /** Momentum: the canvas glides to a stop after a two-finger pan is released. */
+    private fun startFling(vx: Float, vy: Float) {
+        val speed = hypot(vx, vy)
+        if (speed < 220f) return
+        flingAnimator?.cancel()
+        val animator = ValueAnimator.ofFloat(0f, 1f)
+        animator.duration = 520L
+        animator.interpolator = android.view.animation.DecelerateInterpolator(2.4f)
+        var lastT = 0f
+        animator.addUpdateListener { a ->
+            val t = a.animatedValue as Float
+            val dt = t - lastT
+            lastT = t
+            // Pan by the velocity slice through the camera's own gesture math so the
+            // zoom / rotation transform is respected.
+            camera.applyGesture(0f, 0f, vx * 0.30f * dt, vy * 0.30f * dt, 1f, 0f)
+            requestRenderVsync()
+        }
+        animator.start()
+        flingAnimator = animator
     }
 
     /** Springs the camera back to the whole canvas, centred and unrotated. */
@@ -1510,18 +1570,22 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         val targetX = camera.canvasWidth * 0.5f
         val targetY = camera.canvasHeight * 0.5f
 
-        val animator = ValueAnimator.ofFloat(0f, 1f)
-        animator.duration = 340L
-        animator.interpolator = OvershootInterpolator(1.1f)
-        animator.addUpdateListener { animation ->
-            val t = animation.animatedValue as Float
+        val holder = androidx.dynamicanimation.animation.FloatValueHolder(0f)
+        val spring = androidx.dynamicanimation.animation.SpringAnimation(holder)
+        spring.setSpring(
+            androidx.dynamicanimation.animation.SpringForce()
+                .setStiffness(androidx.dynamicanimation.animation.SpringForce.STIFFNESS_MEDIUM)
+                .setDampingRatio(androidx.dynamicanimation.animation.SpringForce.DAMPING_RATIO_LOW_BOUNCY)
+        )
+        spring.addUpdateListener { _, value, _ ->
+            val t = value.coerceIn(0f, 1.2f)
             camera.zoom = startZoom + (1f - startZoom) * t
             camera.rotation = startRotation - startRotation * t
             camera.centerX = startX + (targetX - startX) * t
             camera.centerY = startY + (targetY - startY) * t
-            requestRender()
+            requestRenderVsync()
         }
-        animator.start()
-        fitAnimator = animator
+        spring.animateToFinalPosition(1f)
+        fitSpring = spring
     }
 }

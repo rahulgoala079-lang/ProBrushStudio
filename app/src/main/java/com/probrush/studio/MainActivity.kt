@@ -104,7 +104,7 @@ class MainActivity : ComponentActivity() {
     private val animationExporter by lazy { AnimationExporter(this) }
     private lateinit var animationTimeline: View
     private lateinit var animPlayButton: TextView
-    private lateinit var animFrameStrip: LinearLayout
+    private lateinit var animTimeline: AnimationTimelineView
     private lateinit var animFpsSeek: SeekBar
     private lateinit var animFpsLabel: TextView
     private lateinit var animOnionSeek: SeekBar
@@ -119,10 +119,8 @@ class MainActivity : ComponentActivity() {
     private var animPlayIndex = 0
     private var animPlayDirection = 1
     private var animExporting = false
-    private var animFrameScroll: android.widget.HorizontalScrollView? = null
     private var frameOptionsPopup: PopupWindow? = null
     private var animBlendToggle: TextView? = null
-    private var animScrubIndex = -1
     private val textTool = TextToolManager()
     private lateinit var colorDroplet: View
     private lateinit var colorDropBar: View
@@ -335,10 +333,16 @@ class MainActivity : ComponentActivity() {
         textSpacingSeek = findViewById(R.id.textSpacingSeek)
         wireColorDrop()
         wireTextTool()
+        ProcreateSpringAnimator.attachPressBounce(
+            galleryButton, canvasActionsButton, adjustmentsButton, selectionButton,
+            undoButton, redoButton, brushLibraryButton, smudgeButton, eraserButton,
+            layersButton
+        )
+        requestHighestRefreshRate()
 
         animationTimeline = findViewById(R.id.animationTimeline)
         animPlayButton = findViewById(R.id.animPlayButton)
-        animFrameStrip = findViewById(R.id.animFrameStrip)
+        animTimeline = findViewById(R.id.animTimeline)
         wireAnimation()
 
         canvasView.onTimeLapseFrame = { bitmap -> timeLapse.capture(bitmap) }
@@ -691,6 +695,7 @@ class MainActivity : ComponentActivity() {
         refreshSymmetry()
 
         popup.showAsDropDown(canvasActionsButton, 0, (6f * density).toInt())
+        animatePopoverIn(content, canvasActionsButton)
         popup.setOnDismissListener { actionsPopup = null }
         actionsPopup = popup
     }
@@ -921,6 +926,7 @@ class MainActivity : ComponentActivity() {
             brushLibraryButton.width - popupWidth + (6f * density).toInt(),
             (6f * density).toInt()
         )
+        animatePopoverIn(content, brushLibraryButton)
         popup.setOnDismissListener {
             brushAdapter = null
             brushPopup = null
@@ -965,12 +971,51 @@ class MainActivity : ComponentActivity() {
         canvasView.onExportReady = { bitmap -> savePng(bitmap) }
     }
 
+    /** Anchor-aware popover morph: the card grows out of its toolbar icon. */
+    private fun animatePopoverIn(content: View, anchor: View) {
+        content.post {
+            val loc = IntArray(2)
+            content.getLocationOnScreen(loc)
+            val aLoc = IntArray(2)
+            anchor.getLocationOnScreen(aLoc)
+            val px = (aLoc[0] + anchor.width * 0.5f - loc[0])
+                .coerceIn(0f, content.width.toFloat().coerceAtLeast(1f))
+            val py = (aLoc[1] + anchor.height * 0.5f - loc[1])
+                .coerceIn(0f, content.height.toFloat().coerceAtLeast(1f))
+            ProcreateSpringAnimator.popIn(content, px, py)
+        }
+    }
+
+    /** Requests the highest available display refresh rate (90 / 120 Hz) on Android 11+. */
+    private fun requestHighestRefreshRate() {
+        try {
+            val modes = windowManager.defaultDisplay.supportedModes
+            val best = modes.maxByOrNull { it.refreshRate } ?: return
+            val lp = window.attributes
+            lp.preferredDisplayModeId = best.modeId
+            window.attributes = lp
+        } catch (e: Exception) {
+            // ignore: some devices do not expose display modes
+        }
+    }
+
     private fun fadeHud(alpha: Float, duration: Long) {
         if (hudHidden == (alpha == 0f)) return
         hudHidden = alpha == 0f
         val interpolator = DecelerateInterpolator()
-        topBar.animate().alpha(alpha).setDuration(duration).setInterpolator(interpolator).start()
-        sideBar.animate().alpha(alpha).setDuration(duration).setInterpolator(interpolator).start()
+        val shift = -8f * resources.displayMetrics.density * (1f - alpha)
+        topBar.animate()
+            .alpha(alpha)
+            .translationY(shift)
+            .setDuration(duration)
+            .setInterpolator(interpolator)
+            .start()
+        sideBar.animate()
+            .alpha(alpha)
+            .translationY(shift)
+            .setDuration(duration)
+            .setInterpolator(interpolator)
+            .start()
     }
 
     private fun showToastPill(text: String) {
@@ -1108,36 +1153,35 @@ class MainActivity : ComponentActivity() {
         findViewById<TextView>(R.id.animSettingsButton).setOnClickListener { showAnimationSettings() }
         findViewById<TextView>(R.id.animAddFrame).setOnClickListener { addAnimationFrame() }
 
-        // Finger scrubbing across the frame strip previews frames rapidly.
-        val scroll = findViewById<android.widget.HorizontalScrollView>(R.id.animFrameScroll)
-        animFrameScroll = scroll
-        scroll.setOnTouchListener { _, event ->
-            if (event.actionMasked == MotionEvent.ACTION_MOVE && animation.active) {
-                scrubFrameStrip(event.x + scroll.scrollX)
-            }
-            false
-        }
-    }
-
-    /** Switches the active frame to whichever thumbnail is under [contentX]. */
-    private fun scrubFrameStrip(contentX: Float) {
-        if (animation.playing) return
-        val strip = animFrameStrip
-        var index = -1
-        for (i in 0 until strip.childCount) {
-            val child = strip.getChildAt(i)
-            if (contentX >= child.left && contentX <= child.right) {
-                index = i
-                break
+        // Tap selects a frame (tapping the active one opens Frame Options), long-press
+        // opens Frame Options, and scrubbing previews frames as the finger slides.
+        animTimeline.onFrameTap = { index ->
+            val frames = stripLayers()
+            if (index in frames.indices) {
+                val frame = frames[index]
+                if (animation.playing) stopAnimationPlayback()
+                if (frame.isActive) {
+                    showFrameOptionsPopover(frame, animTimeline)
+                } else {
+                    canvasView.setActiveLayer(frame.id)
+                    applyOnionSkin()
+                    rebuildFrameStrip()
+                }
             }
         }
-        if (index < 0 || index == animScrubIndex) return
-        animScrubIndex = index
-        val layers = stripLayers()
-        if (index < layers.size) {
-            canvasView.setActiveLayer(layers[index].id)
-            applyOnionSkin()
-            rebuildFrameStrip()
+        animTimeline.onFrameLongPress = { index ->
+            val frames = stripLayers()
+            if (index in frames.indices) showFrameOptionsPopover(frames[index], animTimeline)
+        }
+        animTimeline.onFrameScrub = { index ->
+            if (!animation.playing) {
+                val frames = stripLayers()
+                if (index in frames.indices && !frames[index].isActive) {
+                    canvasView.setActiveLayer(frames[index].id)
+                    applyOnionSkin()
+                    rebuildFrameStrip()
+                }
+            }
         }
     }
 
@@ -1145,11 +1189,16 @@ class MainActivity : ComponentActivity() {
         animation.active = !animation.active
         if (animation.active) {
             animationTimeline.visibility = View.VISIBLE
+            animationTimeline.translationY = animationTimeline.height.toFloat().coerceAtLeast(1f)
+            ProcreateSpringAnimator.slideY(animationTimeline, 0f, bouncy = true)
             applyOnionSkin()
             rebuildFrameStrip()
         } else {
             stopAnimationPlayback()
-            animationTimeline.visibility = View.GONE
+            ProcreateSpringAnimator.slideY(
+                animationTimeline,
+                animationTimeline.height.toFloat().coerceAtLeast(1f)
+            ) { animationTimeline.visibility = View.GONE }
             canvasView.setOnionSkin(false, 0, 0f)
         }
     }
@@ -1163,68 +1212,21 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun rebuildFrameStrip() {
-        animFrameStrip.removeAllViews()
-        val frames = stripLayers()
-        val density = resources.displayMetrics.density
-        val size = (44f * density).toInt()
-        val gap = (6f * density).toInt()
-        for (frame in frames) {
-            val holder = android.widget.FrameLayout(this)
-            val lp = LinearLayout.LayoutParams(size, size)
-            lp.rightMargin = gap
-            holder.layoutParams = lp
-
-            val view = ImageView(this)
-            view.layoutParams = android.widget.FrameLayout.LayoutParams(
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT
-            )
-            view.scaleType = ImageView.ScaleType.CENTER_CROP
-            view.setBackgroundResource(
-                if (frame.isActive) R.drawable.bg_frame_thumb_active
-                else R.drawable.bg_frame_thumb
-            )
-            val thumb = animThumbs[frame.id]
-            if (thumb != null) view.setImageBitmap(thumb) else view.setImageDrawable(null)
-            view.contentDescription = frame.name
-            holder.addView(view)
-
-            // Hold duration badge (e.g. "x3") when the frame is held for more ticks.
-            val hold = animation.holdFor(frame.id)
-            if (hold > 1) {
-                val badge = TextView(this)
-                badge.text = "\u00D7" + hold
-                badge.textSize = 8f
-                badge.setTextColor(Color.WHITE)
-                badge.setBackgroundColor(Color.parseColor("#CC0A84FF"))
-                badge.setPadding(
-                    (3f * density).toInt(), (1f * density).toInt(),
-                    (3f * density).toInt(), (1f * density).toInt()
+        val layers = stripLayers()
+        val items = ArrayList<AnimationTimelineView.Frame>(layers.size)
+        for (frame in layers) {
+            items.add(
+                AnimationTimelineView.Frame(
+                    layerId = frame.id,
+                    thumb = animThumbs[frame.id],
+                    hold = animation.holdFor(frame.id),
+                    active = frame.isActive,
+                    pinned = frame.id == animation.pinnedBackgroundId ||
+                        frame.id == animation.pinnedForegroundId
                 )
-                val blp = android.widget.FrameLayout.LayoutParams(
-                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
-                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
-                    android.view.Gravity.BOTTOM or android.view.Gravity.END
-                )
-                holder.addView(badge, blp)
-            }
-
-            holder.setOnClickListener {
-                if (animation.playing) stopAnimationPlayback()
-                if (frame.isActive) {
-                    showFrameOptionsPopover(frame, holder)
-                } else {
-                    canvasView.setActiveLayer(frame.id)
-                    applyOnionSkin()
-                    rebuildFrameStrip()
-                }
-            }
-            holder.setOnLongClickListener {
-                showFrameOptionsPopover(frame, holder)
-                true
-            }
-            animFrameStrip.addView(holder)
+            )
         }
+        animTimeline.setFrames(items)
     }
 
     /** Procreate frame options: hold duration, pin as background/foreground, duplicate/clear/delete. */
@@ -1307,6 +1309,7 @@ class MainActivity : ComponentActivity() {
         popup.elevation = 14f * density
         popup.setOnDismissListener { frameOptionsPopup = null }
         popup.showAsDropDown(anchor, 0, (4f * density).toInt())
+        animatePopoverIn(content, anchor)
         frameOptionsPopup = popup
     }
 
@@ -1467,6 +1470,7 @@ class MainActivity : ComponentActivity() {
         popup.elevation = 14f * density
         popup.setOnDismissListener { animSettingsPopup = null }
         popup.showAsDropDown(findViewById(R.id.animSettingsButton), 0, (-contentHeightGuess(density)).toInt())
+        animatePopoverIn(content, findViewById(R.id.animSettingsButton))
         animSettingsPopup = popup
     }
 
@@ -2194,6 +2198,7 @@ class MainActivity : ComponentActivity() {
         }
         popup.setOnDismissListener { adjustmentsPopup = null }
         popup.showAsDropDown(adjustmentsButton, 0, (6f * density).toInt())
+        animatePopoverIn(content, adjustmentsButton)
         adjustmentsPopup = popup
     }
 
@@ -2454,6 +2459,7 @@ class MainActivity : ComponentActivity() {
             colorDisc.width - popupWidth + (6f * density).toInt(),
             (6f * density).toInt()
         )
+        animatePopoverIn(content, colorDisc)
         popup.setOnDismissListener {
             rememberRecentColor(current)
             colorPopup = null
@@ -2508,12 +2514,17 @@ class MainActivity : ComponentActivity() {
         layersDrawer.visibility = View.VISIBLE
         drawerScrim.visibility = View.VISIBLE
         layersButton.isSelected = true
+        layersDrawer.translationX = layersDrawer.width.toFloat().coerceAtLeast(1f)
+        ProcreateSpringAnimator.slideX(layersDrawer, 0f)
     }
 
     private fun closeDrawer() {
-        layersDrawer.visibility = View.GONE
         drawerScrim.visibility = View.GONE
         layersButton.isSelected = false
+        ProcreateSpringAnimator.slideX(
+            layersDrawer,
+            layersDrawer.width.toFloat().coerceAtLeast(1f)
+        ) { layersDrawer.visibility = View.GONE }
     }
 
     private fun wireSelectionBars() {

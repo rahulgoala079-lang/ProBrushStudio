@@ -64,4 +64,6 @@ dependencies {
     // GLSurfaceView) and the Kotlin stdlib. androidx.activity is the single support
     // library, needed for OnBackPressedDispatcher / OnBackPressedCallback.
     implementation("androidx.activity:activity:1.9.0")
+    // Physics-based spring animations (ProcreateSpringAnimator).
+    implementation("androidx.dynamicanimation:dynamicanimation-ktx:1.0.0")
 }
