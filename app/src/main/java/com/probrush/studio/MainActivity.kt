@@ -1829,8 +1829,7 @@ class MainActivity : ComponentActivity() {
     private fun writePsd(layers: List<LayerSaveData>) {
         val w = canvasWidth
         val h = canvasHeight
-        val uri: android.net.Uri?
-        try {
+        val uri: android.net.Uri? = try {
             val psdLayers = ArrayList<PsdExporter.PsdLayer>()
             for (l in layers) {
                 val bmp = l.bitmap
@@ -1876,9 +1875,9 @@ class MainActivity : ComponentActivity() {
             java.io.FileOutputStream(file).use { out ->
                 psdExporter.write(out, w, h, psdLayers, composite)
             }
-            uri = savePsdToDocuments(file)
+            savePsdToDocuments(file)
         } catch (e: Exception) {
-            uri = null
+            null
         }
         val result = uri
         runOnUiThread {
