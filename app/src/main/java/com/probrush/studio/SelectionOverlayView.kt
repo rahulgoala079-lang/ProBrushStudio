@@ -104,7 +104,7 @@ class SelectionOverlayView @JvmOverloads constructor(
             canvas.drawPath(path, draftPaint)
         }
 
-        if (sel == null || !sel.active) return
+        if (!sel.active) return
 
         // ---- marching ants around the (transformed) outline --------------------
         path.reset()
