@@ -58,6 +58,9 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `AnimationTimelineView.kt` | Custom frame strip: spring selection ring, hold badge, finger scrubbing |
 | `CurvesView.kt` | Interactive 256-step RGB tone curve editor (RGB / R / G / B channels) |
 | `MeshWarpRenderer.kt` | 4x4 (16-point) triangle-mesh warp for Distort / Warp transforms |
+| `ObjModelLoader.kt` | Wavefront .obj parser + procedural sample sphere |
+| `PbrLayerManager.kt` | 3-channel PBR FBOs (albedo / roughness / metallic) + material presets |
+| `Model3DViewer.kt` | Cook-Torrance GGX viewer, raycast UV painting, orbit camera |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
 | `ProSlider.kt` | Vertical Procreate slider (tapered thumb) for size and opacity |
@@ -183,6 +186,23 @@ Share dialog at the end.
   pinch-scales / rotates with two; ✓ rasterises it onto the layer, ✕ removes it.
 - **First launch** — when the gallery is empty, "Artwork 1" (2048×2048, white) is
   created automatically so the app never opens to a blank gallery.
+
+## 3D PBR painting mode
+
+Canvas Actions ▸ **Import .obj Model** (system file picker) or **Load Sample 3D Model**
+(built-in 48x32 sphere). `ObjModelLoader` parses `v` / `vt` / `vn` / `f` (triangles and
+quads), generates spherical UVs when `vt` is missing, centres the mesh and rebuilds
+smooth normals.
+
+`Model3DViewer` is its own GLES 3.0 surface: a Cook-Torrance GGX PBR shader (GGX
+distribution, Smith geometry, Schlick fresnel, key + rim studio lights, procedural
+environment reflection, ACES-ish tone map) samples three 2048x2048 channel FBOs —
+albedo, roughness and metallic — created by `PbrLayerManager`. One finger raycasts the
+mesh (Möller–Trumbore) and stamps brush dabs at the hit UV into every enabled channel;
+two fingers orbit / pinch-zoom the camera. The **Material** button opens the 3-channel
+picker (Color / Roughness / Metallic toggles, Brush Roughness and Brush Metallic
+sliders, and the Glossy Gold / Brushed Steel / Matte Clay / Satin Plastic / Chrome
+presets); **2D Sheet** shows the flat albedo texture sheet.
 
 ## Step 13: tone curves, GPU filters, distort & mesh warp
 
