@@ -218,7 +218,7 @@ class MainActivity : Activity() {
 
     /** Highlights the active tool (Brush / Smudge / Eraser) on the toolbar. */
     private fun setTool(tool: ToolMode) {
-        canvasView.brush.tool = tool
+        canvasView.setTool(tool)
         brushLibraryButton.isSelected = tool == ToolMode.BRUSH
         smudgeButton.isSelected = tool == ToolMode.SMUDGE
         eraserButton.isSelected = tool == ToolMode.ERASER

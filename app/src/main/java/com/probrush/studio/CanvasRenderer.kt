@@ -53,7 +53,7 @@ class CanvasRenderer(
         const val THUMB_SIZE = 96
 
         /** Edge of the smudge carry buffer (the patch dragged along the stroke). */
-        private const val CARRY_SIZE = 256
+        private const val CARRY_SIZE = 128
 
         /** Edge of the magnified patch the eyedropper loupe shows, in canvas pixels. */
         private const val PATCH_SIZE = 16
@@ -190,26 +190,29 @@ void main() {
 }
 """
 
-        // ---- GPU smudge: pickup the patch under the previous dab --------------
-        private const val PICKUP_FRAGMENT_SHADER = """#version 300 es
+        // ---- GPU smudge: update the carry patch (mix new sample with carried paint) ----
+        private const val CARRY_FRAGMENT_SHADER = """#version 300 es
 precision mediump float;
 in vec2 vUv;
 uniform sampler2D uLayer;
+uniform sampler2D uCarryOld;
 uniform sampler2D uBrushTex;
 uniform vec2 uCenter;
 uniform float uRadius;
 uniform float uCanvas;
+uniform float uMix;
 out vec4 fragColor;
 void main() {
     vec2 local = vUv * 2.0 - 1.0;
     vec2 canvasPos = uCenter + local * uRadius;
-    vec4 c = texture(uLayer, canvasPos / uCanvas);
+    vec4 sampled = texture(uLayer, canvasPos / uCanvas);
+    vec4 old = texture(uCarryOld, vUv);
     float mask = texture(uBrushTex, vUv).r;
-    fragColor = c * mask;
+    fragColor = mix(old, sampled, uMix) * mask;
 }
 """
 
-        // ---- GPU smudge: drag the carried patch onto the layer ----------------
+        // ---- GPU smudge: stamp the carried patch onto the layer ----------------
         private const val SMUDGE_FRAGMENT_SHADER = """#version 300 es
 precision mediump float;
 in vec2 vLocal;
@@ -220,9 +223,11 @@ uniform sampler2D uCarry;
 out vec4 fragColor;
 void main() {
     vec2 uv = vLocal * 0.5 + 0.5;
-    float mask = texture(uBrushTex, uv).r;
     vec4 carry = texture(uCarry, uv);
-    float a = clamp(mask * vAlpha, 0.0, 1.0);
+    // An empty carry (blank canvas) must never deposit anything.
+    if (carry.a < 0.004) discard;
+    float mask = texture(uBrushTex, uv).r;
+    float a = clamp(mask * vAlpha * 0.85, 0.0, 0.85);
     fragColor = vec4(carry.rgb * a, carry.a * a);
 }
 """
@@ -381,6 +386,8 @@ void main() {
     private var uPickupCenter = -1
     private var uPickupRadius = -1
     private var uPickupCanvas = -1
+    private var uPickupOld = -1
+    private var uPickupMix = -1
 
     private var quadVbo = 0        // unit quad, [0,1]^2
     private var brushQuadVbo = 0   // dab quad, [-1,1]^2
@@ -395,9 +402,10 @@ void main() {
 
     private var strokeMode = ToolMode.BRUSH
 
-    /** Small FBO/texture the smudge tool drags along the stroke. */
-    private var carryFbo = 0
-    private var carryTex = 0
+    /** Ping-pong pair of small FBOs/textures the smudge tool carries along the stroke. */
+    private val carryFbo = IntArray(2)
+    private val carryTex = IntArray(2)
+    private var carryIndex = 0
     private var strokeAlphaLock = false
 
     private var compositeDirty = true
@@ -512,6 +520,15 @@ void main() {
         ensureBrushTexture()
     }
 
+    /** Active tool on the GL thread (kept in sync by [setTool]). */
+    var currentTool: ToolMode = ToolMode.BRUSH
+        private set
+
+    /** Called on the GL thread when the tool button changes (Brush / Smudge / Eraser). */
+    fun setTool(tool: ToolMode) {
+        currentTool = tool
+    }
+
     /** Starts a stroke: flush what is queued, snapshot the layer for undo, latch the brush state. */
     fun beginStroke() {
         drawPendingDabs()
@@ -528,8 +545,9 @@ void main() {
         }
 
         val target = layers.activeLayer ?: return
-        strokeMode = brush.tool
+        strokeMode = currentTool
         strokeAlphaLock = target.alphaLock
+        if (strokeMode == ToolMode.SMUDGE) clearCarry()
         notifyHistory()
     }
 
@@ -864,7 +882,7 @@ void main() {
         instanceVbo = 0
         lineVbo = 0
 
-        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex)
+        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex[0], carryTex[1])
         for (t in textures) {
             if (t != 0) GLES30.glDeleteTextures(1, intArrayOf(t), 0)
         }
@@ -875,17 +893,20 @@ void main() {
         compTexA = 0
         compTexB = 0
         thumbTex = 0
-        carryTex = 0
+        carryTex[0] = 0
+        carryTex[1] = 0
+        carryIndex = 0
         compositeTex = 0
 
-        val fbos = intArrayOf(compFboA, compFboB, thumbFbo, carryFbo)
+        val fbos = intArrayOf(compFboA, compFboB, thumbFbo, carryFbo[0], carryFbo[1])
         for (f in fbos) {
             if (f != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(f), 0)
         }
         compFboA = 0
         compFboB = 0
         thumbFbo = 0
-        carryFbo = 0
+        carryFbo[0] = 0
+        carryFbo[1] = 0
 
         pendingCount = 0
         compositeDirty = true
@@ -915,7 +936,7 @@ void main() {
         shadowProgram = linkProgram(QUAD_VERTEX_SHADER, SHADOW_FRAGMENT_SHADER)
         blendProgram = linkProgram(QUAD_VERTEX_SHADER, BLEND_FRAGMENT_SHADER)
         smudgeProgram = linkProgram(BRUSH_VERTEX_SHADER, SMUDGE_FRAGMENT_SHADER)
-        pickupProgram = linkProgram(QUAD_VERTEX_SHADER, PICKUP_FRAGMENT_SHADER)
+        pickupProgram = linkProgram(QUAD_VERTEX_SHADER, CARRY_FRAGMENT_SHADER)
 
         if (brushProgram != 0) {
             uBrushViewProj = GLES30.glGetUniformLocation(brushProgram, "uViewProj")
@@ -963,6 +984,8 @@ void main() {
             uPickupCenter = GLES30.glGetUniformLocation(pickupProgram, "uCenter")
             uPickupRadius = GLES30.glGetUniformLocation(pickupProgram, "uRadius")
             uPickupCanvas = GLES30.glGetUniformLocation(pickupProgram, "uCanvas")
+            uPickupOld = GLES30.glGetUniformLocation(pickupProgram, "uCarryOld")
+            uPickupMix = GLES30.glGetUniformLocation(pickupProgram, "uMix")
         }
     }
 
@@ -1119,33 +1142,54 @@ void main() {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
     }
 
-    /** Small FBO/texture the smudge tool carries along the stroke. */
+    /** Two 128x128 ping-pong FBOs/textures the smudge tool carries along the stroke. */
     private fun createCarryTarget() {
-        val ids = IntArray(1)
-        GLES30.glGenTextures(1, ids, 0)
-        carryTex = ids[0]
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, carryTex)
-        GLES30.glTexImage2D(
-            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, CARRY_SIZE, CARRY_SIZE, 0,
-            GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null
-        )
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        for (k in 0 until 2) {
+            val ids = IntArray(1)
+            GLES30.glGenTextures(1, ids, 0)
+            carryTex[k] = ids[0]
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, carryTex[k])
+            GLES30.glTexImage2D(
+                GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, CARRY_SIZE, CARRY_SIZE, 0,
+                GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null
+            )
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
 
-        GLES30.glGenFramebuffers(1, ids, 0)
-        carryFbo = ids[0]
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, carryFbo)
-        GLES30.glFramebufferTexture2D(
-            GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
-            GLES30.GL_TEXTURE_2D, carryTex, 0
-        )
-        val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
-        if (status != GLES30.GL_FRAMEBUFFER_COMPLETE) {
-            Log.e(TAG, "Smudge carry FBO not complete: 0x" + Integer.toHexString(status))
+            GLES30.glGenFramebuffers(1, ids, 0)
+            carryFbo[k] = ids[0]
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, carryFbo[k])
+            GLES30.glFramebufferTexture2D(
+                GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+                GLES30.GL_TEXTURE_2D, carryTex[k], 0
+            )
+            val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+            if (status != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+                Log.e(TAG, "Smudge carry FBO not complete: 0x" + Integer.toHexString(status))
+            }
+            // Start transparent, never undefined.
+            GLES30.glViewport(0, 0, CARRY_SIZE, CARRY_SIZE)
+            GLES30.glClearColor(0f, 0f, 0f, 0f)
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         }
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        carryIndex = 0
+    }
+
+    /** Empties the carry buffer: touching blank canvas must leave the canvas untouched. */
+    private fun clearCarry() {
+        if (carryFbo[0] == 0) return
+        for (k in 0 until 2) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, carryFbo[k])
+            GLES30.glViewport(0, 0, CARRY_SIZE, CARRY_SIZE)
+            GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+            GLES30.glClearColor(0f, 0f, 0f, 0f)
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+        }
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        carryIndex = 0
     }
 
     /** Compiles the guide-line shader and uploads the current guide geometry. */
@@ -1445,11 +1489,7 @@ void main() {
      * dragged along the stroke, premultiplied, so gradients blend streak-free.
      */
     private fun drawSmudgeDabs(layer: PaintLayer) {
-        if (smudgeProgram == 0 || pickupProgram == 0 || carryFbo == 0) return
-
-        var prevX = 0f
-        var prevY = 0f
-        var hasPrev = false
+        if (smudgeProgram == 0 || pickupProgram == 0 || carryFbo[0] == 0 || carryTex[0] == 0) return
 
         for (i in 0 until pendingCount) {
             val o = i * STRIDE
@@ -1461,21 +1501,24 @@ void main() {
             val seed = pending[o + 5]
             if (radius <= 0f) continue
 
-            val srcX = if (hasPrev) prevX else x
-            val srcY = if (hasPrev) prevY else y
-
-            pickupCarry(layer.texture, srcX, srcY, radius)
+            // 1. Push the carried paint onto the layer (masked by the brush tip).
             stampCarry(layer.fbo, x, y, radius, rot, alpha, seed)
-
-            prevX = x
-            prevY = y
-            hasPrev = true
+            // 2. Re-sample the layer under this dab and mix it into the carry
+            //    (0.65 new sample / 0.35 carried paint) so the paint fades out.
+            updateCarry(layer.texture, x, y, radius)
         }
     }
 
-    /** Copies the layer patch around ([cx], [cy]) into the carry buffer, masked by the stamp. */
-    private fun pickupCarry(layerTexture: Int, cx: Float, cy: Float, radius: Float) {
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, carryFbo)
+    /**
+     * Samples the layer patch around ([cx], [cy]) and mixes it with the carried patch:
+     * `carry = mix(oldCarry, newSample, 0.65) * stampMask`, written into the other
+     * ping-pong target and then swapped in.
+     */
+    private fun updateCarry(layerTexture: Int, cx: Float, cy: Float, radius: Float) {
+        val src = carryIndex
+        val dst = 1 - carryIndex
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, carryFbo[dst])
         GLES30.glViewport(0, 0, CARRY_SIZE, CARRY_SIZE)
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
@@ -1487,15 +1530,22 @@ void main() {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, layerTexture)
         GLES30.glUniform1i(uPickupLayer, 0)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, carryTex[src])
+        GLES30.glUniform1i(uPickupOld, 1)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, brushTex)
-        GLES30.glUniform1i(uPickupBrush, 1)
+        GLES30.glUniform1i(uPickupBrush, 2)
         GLES30.glUniform2f(uPickupCenter, cx, cy)
         GLES30.glUniform1f(uPickupRadius, radius)
         GLES30.glUniform1f(uPickupCanvas, CANVAS_SIZE.toFloat())
+        GLES30.glUniform1f(uPickupMix, 0.65f)
         drawUnitQuad()
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+
+        carryIndex = dst
     }
 
-    /** Stamps the carry buffer at ([x], [y]) on the layer with the brush mask. */
+    /** Stamps the carried patch at ([x], [y]) on the layer with the brush mask. */
     private fun stampCarry(
         layerFbo: Int, x: Float, y: Float, radius: Float, rot: Float, alpha: Float, seed: Float
     ) {
@@ -1514,7 +1564,7 @@ void main() {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, brushTex)
         GLES30.glUniform1i(uSmudgeBrush, 0)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, carryTex)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, carryTex[carryIndex])
         GLES30.glUniform1i(uSmudgeCarry, 1)
 
         instanceScratch.clear()

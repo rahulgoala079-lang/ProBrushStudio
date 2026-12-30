@@ -628,6 +628,13 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         onEyedropperMove?.invoke(screenX, screenY)
     }
 
+    /** Switches the active tool on the GL thread (Brush / Smudge / Eraser). */
+    fun setTool(tool: ToolMode) {
+        brush.tool = tool
+        queueEvent { renderer.setTool(tool) }
+        requestRender()
+    }
+
     /** Copies a Brush Library preset into the live brush and refreshes its stamp texture. */
     fun applyBrushPreset(preset: BrushPreset) {
         brush.applyPreset(preset)
