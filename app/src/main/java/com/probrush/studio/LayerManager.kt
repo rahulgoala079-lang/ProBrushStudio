@@ -31,8 +31,8 @@ enum class BlendMode(val id: Int, val label: String) {
 class PaintLayer(
     val id: Int,
     var name: String,
-    val texture: Int,
-    val fbo: Int,
+    var texture: Int,
+    var fbo: Int,
     var maskTexture: Int = 0,
     var maskFbo: Int = 0,
     var groupId: Int = 0,
@@ -68,10 +68,14 @@ class LayerInfo(
  * deleted. All methods that touch GL must be called on the GL thread.
  */
 class LayerManager(
-    private val width: Int,
-    private val height: Int,
+    private var width: Int,
+    private var height: Int,
     private val maxLayers: Int = 16
 ) {
+
+    /** Current canvas size (mutable: Crop & Resize changes it at runtime). */
+    val canvasWidth: Int get() = width
+    val canvasHeight: Int get() = height
 
     companion object {
         private const val TAG = "LayerManager"
@@ -198,6 +202,51 @@ class LayerManager(
     }
 
     /** Deletes a paint layer and its GL objects. The background layer cannot be deleted. */
+    /**
+     * Crop & Resize: re-creates every layer's GL texture / FBO at the new size
+     * (the pixel contents are re-uploaded afterwards by the renderer).
+     */
+    fun rebuildGl(newW: Int, newH: Int) {
+        width = newW
+        height = newH
+        val ids = IntArray(1)
+        for (l in layers) {
+            if (l.isBackground) continue
+            GLES30.glDeleteFramebuffers(1, intArrayOf(l.fbo), 0)
+            GLES30.glDeleteTextures(1, intArrayOf(l.texture), 0)
+            if (l.maskFbo != 0) {
+                GLES30.glDeleteFramebuffers(1, intArrayOf(l.maskFbo), 0)
+                GLES30.glDeleteTextures(1, intArrayOf(l.maskTexture), 0)
+                l.maskFbo = 0
+                l.maskTexture = 0
+            }
+            GLES30.glGenTextures(1, ids, 0)
+            l.texture = ids[0]
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, l.texture)
+            GLES30.glTexImage2D(
+                GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, newW, newH, 0,
+                GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null
+            )
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glGenFramebuffers(1, ids, 0)
+            l.fbo = ids[0]
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, l.fbo)
+            GLES30.glFramebufferTexture2D(
+                GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+                GLES30.GL_TEXTURE_2D, l.texture, 0
+            )
+            GLES30.glViewport(0, 0, newW, newH)
+            GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+            GLES30.glDisable(GLES30.GL_BLEND)
+            GLES30.glClearColor(0f, 0f, 0f, 0f)
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        }
+    }
+
     /** Assigns a layer to a folder group (0 removes it from any group). */
     fun setGroup(layerId: Int, groupId: Int): Boolean {
         val layer = findById(layerId) ?: return false

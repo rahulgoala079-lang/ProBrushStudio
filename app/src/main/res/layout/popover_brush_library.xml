@@ -113,6 +113,37 @@
             android:visibility="gone" />
 
         <TextView
+            android:id="@+id/dilutionLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/text_dim"
+            android:textSize="10sp" />
+
+        <SeekBar
+            android:id="@+id/dilutionSeek"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="100" />
+
+        <TextView
+            android:id="@+id/chargeLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/text_dim"
+            android:textSize="10sp" />
+
+        <SeekBar
+            android:id="@+id/chargeSeek"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="100" />
+
+        <TextView
+            android:id="@+id/dualBrushButton"
+            style="@style/TopButton"
+            android:text="@string/brush_dual_none" />
+
+        <TextView
             android:id="@+id/streamlineLabel"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

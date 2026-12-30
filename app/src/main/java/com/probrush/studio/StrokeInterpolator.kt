@@ -97,6 +97,15 @@ class BrushSettings {
     /** Custom stamp bitmap for [BrushTextureKind.CUSTOM] brushes. */
     @Volatile var customStamp: android.graphics.Bitmap? = null
 
+    /** Wet Mix: blends the canvas colour under the tip into the brush colour (0..1). */
+    @Volatile var dilution: Float = 0f
+
+    /** Wet Mix charge: how quickly the paint load depletes over a stroke (0..1). */
+    @Volatile var charge: Float = 0f
+
+    /** Dual brush secondary texture: 0 = none, 1 paper, 2 canvas, 3 splatter, 4 halftone. */
+    @Volatile var dualBrush: Int = 0
+
     /** Bundled 512x512 shape / grain asset names (assets/brushes/...). */
     @Volatile var assetShape: String? = null
     @Volatile var assetGrain: String? = null
@@ -400,6 +409,9 @@ class StrokeInterpolator(private val settings: BrushSettings) {
 
         val pressureScale = 1f - settings.pressureSize.coerceIn(0f, 1f) * (1f - p)
         val radius = 0.5f * size * scale * pressureScale
+        val chargeFactor = if (settings.charge <= 0.001f) 1f else {
+            (1f - settings.charge * (walked / (size * 30f))).coerceIn(0.05f, 1f)
+        }
         val alpha = when (settings.tool) {
             ToolMode.SMUDGE -> {
                 // In Smudge mode the opacity slider is the smudge "pull" strength.
@@ -411,7 +423,7 @@ class StrokeInterpolator(private val settings: BrushSettings) {
                 settings.opacity.coerceIn(0f, 1f)
             }
             else -> {
-                (settings.opacity * settings.flow *
+                (chargeFactor * settings.opacity * settings.flow *
                     (1f - settings.pressureOpacity.coerceIn(0f, 1f) * (1f - p))).coerceIn(0f, 1f)
             }
         }

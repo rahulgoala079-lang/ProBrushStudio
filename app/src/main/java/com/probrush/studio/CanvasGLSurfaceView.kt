@@ -1119,6 +1119,15 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         queueEvent { renderer.setMaskEditLayer(layerId) }
     }
 
+    /** Crop & Resize: rebuilds every FBO at the new size and recentres the camera. */
+    fun resizeCanvas(newW: Int, newH: Int, offsetX: Int, offsetY: Int) {
+        camera.canvasWidth = newW.toFloat()
+        camera.canvasHeight = newH.toFloat()
+        camera.reset()
+        queueEvent { renderer.resizeCanvas(newW, newH, offsetX, offsetY) }
+        requestRender()
+    }
+
     /** Applies the interpolated keyframe transform to one layer. */
     fun setKeyframeTransform(layerId: Int, tx: Float, ty: Float, scale: Float, rotation: Float, opacity: Float) {
         queueEvent { renderer.setKeyframeTransform(layerId, tx, ty, scale, rotation, opacity) }
@@ -1253,9 +1262,76 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
 
     /** Dynamic brush scaling: keeps the stroke width constant in screen pixels. */
     var dynamicBrushScale = false
+
+    // ---- Drawing Assist: magnetic stroke snap to the active guide -----------------
+    var assistEnabled = false
+    var assistType = 0              // 0 none, 1 2D grid, 2 isometric, 3 perspective
+    var assistVpX = 1024f
+    var assistVpY = 1024f
+    private var assistOriginX = 0f
+    private var assistOriginY = 0f
+
+    /** Snaps (x, y) onto the nearest assisted direction from the stroke origin. */
+    private fun snapAssist(x: Float, y: Float, out: FloatArray) {
+        if (!assistEnabled || assistType == 0) {
+            out[0] = x
+            out[1] = y
+            return
+        }
+        val vx = x - assistOriginX
+        val vy = y - assistOriginY
+        val len = hypot(vx, vy)
+        if (len < 0.001f) {
+            out[0] = x
+            out[1] = y
+            return
+        }
+        val dirs = ArrayList<FloatArray>(4)
+        when (assistType) {
+            1 -> {
+                dirs.add(floatArrayOf(1f, 0f))
+                dirs.add(floatArrayOf(0f, 1f))
+            }
+            2 -> {
+                dirs.add(floatArrayOf(0.8660254f, 0.5f))
+                dirs.add(floatArrayOf(-0.8660254f, 0.5f))
+                dirs.add(floatArrayOf(0f, 1f))
+            }
+            3 -> {
+                val dx = assistVpX - assistOriginX
+                val dy = assistVpY - assistOriginY
+                val dl = hypot(dx, dy)
+                if (dl > 0.001f) dirs.add(floatArrayOf(dx / dl, dy / dl))
+                dirs.add(floatArrayOf(1f, 0f))
+                dirs.add(floatArrayOf(0f, 1f))
+            }
+            else -> {
+                out[0] = x
+                out[1] = y
+                return
+            }
+        }
+        var best = dirs[0]
+        var bestDot = 0f
+        for (d in dirs) {
+            val dot = kotlin.math.abs(vx * d[0] + vy * d[1])
+            if (dot > bestDot) {
+                bestDot = dot
+                best = d
+            }
+        }
+        val proj = vx * best[0] + vy * best[1]
+        out[0] = assistOriginX + best[0] * proj
+        out[1] = assistOriginY + best[1] * proj
+    }
+
+    private val assistOut = FloatArray(2)
     private var savedStrokeSize = -1f
 
     private fun beginStroke() {
+        camera.screenToCanvas(downX, downY, canvasPoint)
+        assistOriginX = canvasPoint[0]
+        assistOriginY = canvasPoint[1]
         if (dynamicBrushScale) {
             savedStrokeSize = brush.size
             brush.size = brush.size / camera.zoom.coerceAtLeast(0.05f)
@@ -1285,16 +1361,18 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
             val time = event.getHistoricalEventTime(i)
             val pressure = resolvePressure(toolType, event.getHistoricalPressure(i), sx, sy, time)
             camera.screenToCanvas(sx, sy, canvasPoint)
-            interpolator.addPoint(canvasPoint[0], canvasPoint[1], pressure)
-            recordStrokePoint(canvasPoint[0], canvasPoint[1])
+            snapAssist(canvasPoint[0], canvasPoint[1], assistOut)
+            interpolator.addPoint(assistOut[0], assistOut[1], pressure)
+            recordStrokePoint(assistOut[0], assistOut[1])
         }
 
         val sx = event.x
         val sy = event.y
         val pressure = resolvePressure(toolType, event.pressure, sx, sy, event.eventTime)
         camera.screenToCanvas(sx, sy, canvasPoint)
-        interpolator.addPoint(canvasPoint[0], canvasPoint[1], pressure)
-        recordStrokePoint(canvasPoint[0], canvasPoint[1])
+        snapAssist(canvasPoint[0], canvasPoint[1], assistOut)
+        interpolator.addPoint(assistOut[0], assistOut[1], pressure)
+        recordStrokePoint(assistOut[0], assistOut[1])
 
         // QuickShape: a 400 ms hold at the end of the stroke snaps the geometry.
         removeCallbacks(quickShapeRunnable)

@@ -26,6 +26,17 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <com.probrush.studio.CropResizeOverlay
+
+        android:id="@+id/cropOverlay"
+
+        android:layout_width="match_parent"
+
+        android:layout_height="match_parent"
+
+        android:visibility="gone" />
+
+
     <com.probrush.studio.DrawingGuideOverlay
         android:id="@+id/guideOverlay"
         android:layout_width="match_parent"
@@ -488,6 +499,40 @@
             android:layout_height="180dp" />
     </LinearLayout>
 
+    <!-- Crop & Resize bar -->
+    <LinearLayout
+        android:id="@+id/cropBar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="18dp"
+        android:background="@drawable/bg_popover_obsidian"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="6dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/cropSizePill"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingLeft="12dp"
+            android:paddingRight="12dp"
+            android:text="2048 × 2048 px"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/cropApply"
+            style="@style/TopButton"
+            android:text="✓" />
+
+        <TextView
+            android:id="@+id/cropCancel"
+            style="@style/TopButton"
+            android:text="✕" />
+    </LinearLayout>
+
     <!-- Bottom drawing-guide editor bar -->
     <LinearLayout
         android:id="@+id/guideBar"
@@ -523,6 +568,11 @@
                 android:id="@+id/guidePerspButton"
                 style="@style/TopButton"
                 android:text="@string/guide_persp" />
+
+            <TextView
+                android:id="@+id/guideAssistButton"
+                style="@style/TopButton"
+                android:text="@string/guide_assist" />
 
             <TextView
                 android:id="@+id/guideDoneButton"

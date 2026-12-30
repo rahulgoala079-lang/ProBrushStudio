@@ -188,6 +188,12 @@ class MainActivity : ComponentActivity() {
     private var pendingPsdExport = false
     private var maskEditActive = false
     private var nextGroupId = 1
+
+    // Crop & Resize
+    private lateinit var cropOverlay: CropResizeOverlay
+    private lateinit var cropBar: View
+    private lateinit var cropSizePill: TextView
+    private var cropping = false
     private val psdExporter = PsdExporter()
     private var frameOptionsPopup: PopupWindow? = null
     private var animBlendToggle: TextView? = null
@@ -411,6 +417,16 @@ class MainActivity : ComponentActivity() {
         transformModeDistort = findViewById(R.id.transformModeDistort)
         transformModeWarp = findViewById(R.id.transformModeWarp)
         wireCurvesAndFilters()
+
+        cropOverlay = findViewById(R.id.cropOverlay)
+        cropBar = findViewById(R.id.cropBar)
+        cropSizePill = findViewById(R.id.cropSizePill)
+        cropOverlay.camera = canvasView.camera
+        cropOverlay.onRectChanged = { l, t, r, b ->
+            cropSizePill.text = "${(r - l).roundToInt()} × ${(b - t).roundToInt()} px"
+        }
+        findViewById<TextView>(R.id.cropApply).setOnClickListener { applyCrop() }
+        findViewById<TextView>(R.id.cropCancel).setOnClickListener { cancelCrop() }
 
         quickMenu = findViewById(R.id.quickMenu)
         pageStrip = findViewById(R.id.pageStrip)
@@ -638,6 +654,10 @@ class MainActivity : ComponentActivity() {
 
     /** Closes whatever floating panel is open. Returns true when something was closed. */
     private fun handleBackPanel(): Boolean {
+        if (cropping) {
+            cancelCrop()
+            return true
+        }
         if (fullScreen) {
             toggleFullScreen()
             return true
@@ -785,6 +805,10 @@ class MainActivity : ComponentActivity() {
         content.findViewById<TextView>(R.id.actionAnimationAssist).setOnClickListener {
             popup.dismiss()
             toggleAnimationAssist()
+        }
+        content.findViewById<TextView>(R.id.actionCropResize).setOnClickListener {
+            popup.dismiss()
+            startCrop()
         }
         content.findViewById<TextView>(R.id.actionPageAssist).setOnClickListener {
             popup.dismiss()
@@ -1113,6 +1137,49 @@ class MainActivity : ComponentActivity() {
         resetButton.setOnClickListener {
             applyPreset(activePreset)
             syncSliders()
+        }
+
+        // Wet Mix (dilution + charge) and Dual Brush secondary texture.
+        val dilutionSeek = content.findViewById<SeekBar>(R.id.dilutionSeek)
+        val chargeSeek = content.findViewById<SeekBar>(R.id.chargeSeek)
+        val dilutionLabel = content.findViewById<TextView>(R.id.dilutionLabel)
+        val chargeLabel = content.findViewById<TextView>(R.id.chargeLabel)
+        val dualButton = content.findViewById<TextView>(R.id.dualBrushButton)
+        val dualNames = intArrayOf(
+            R.string.brush_dual_none, R.string.brush_dual_paper, R.string.brush_dual_canvas,
+            R.string.brush_dual_splatter, R.string.brush_dual_halftone
+        )
+        fun refreshWetMix() {
+            dilutionLabel.text = getString(R.string.brush_dilution) + "  " +
+                (canvasView.brush.dilution * 100f).roundToInt() + "%"
+            chargeLabel.text = getString(R.string.brush_charge) + "  " +
+                (canvasView.brush.charge * 100f).roundToInt() + "%"
+            dualButton.text = getString(dualNames[canvasView.brush.dualBrush.coerceIn(0, 4)])
+        }
+        dilutionSeek.progress = (canvasView.brush.dilution * 100f).roundToInt().coerceIn(0, 100)
+        chargeSeek.progress = (canvasView.brush.charge * 100f).roundToInt().coerceIn(0, 100)
+        refreshWetMix()
+        dilutionSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                canvasView.brush.dilution = progress / 100f
+                refreshWetMix()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        chargeSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                canvasView.brush.charge = progress / 100f
+                refreshWetMix()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        dualButton.setOnClickListener {
+            canvasView.brush.dualBrush = (canvasView.brush.dualBrush + 1) % 5
+            refreshWetMix()
         }
 
         // Dynamics tab: interactive pressure / velocity response curve.
@@ -2195,6 +2262,70 @@ class MainActivity : ComponentActivity() {
     }
 
     // =====================================================================
+    // Drawing Assist (magnetic stroke snap to the active guide)
+    // =====================================================================
+
+    private fun toggleDrawingAssist() {
+        canvasView.assistEnabled = !canvasView.assistEnabled
+        pushAssistParams()
+    }
+
+    /** Pushes the active guide geometry into the canvas view for the stroke snap. */
+    private fun pushAssistParams() {
+        canvasView.assistType = when (guideOverlay.type) {
+            GuideType.GRID -> 1
+            GuideType.ISOMETRIC -> 2
+            GuideType.PERSPECTIVE -> 3
+            else -> 0
+        }
+        canvasView.assistVpX = guideOverlay.vanishingX
+        canvasView.assistVpY = guideOverlay.vanishingY
+    }
+
+    // =====================================================================
+    // Crop & Resize canvas
+    // =====================================================================
+
+    private fun startCrop() {
+        if (cropping) return
+        cropping = true
+        canvasView.inputLocked = true
+        cropOverlay.begin(canvasView.camera.canvasWidth, canvasView.camera.canvasHeight)
+        cropSizePill.text = "${canvasWidth} × ${canvasHeight} px"
+        cropBar.visibility = View.VISIBLE
+        fadeHud(0f, 150L)
+    }
+
+    private fun cancelCrop() {
+        if (!cropping) return
+        cropping = false
+        cropOverlay.end()
+        cropBar.visibility = View.GONE
+        canvasView.inputLocked = false
+        fadeHud(1f, 200L)
+    }
+
+    private fun applyCrop() {
+        if (!cropping) return
+        val r = cropOverlay.rect()
+        val l = r[0].roundToInt().coerceAtLeast(0)
+        val t = r[1].roundToInt().coerceAtLeast(0)
+        val w = (r[2] - r[0]).roundToInt().coerceIn(256, 4096)
+        val h = (r[3] - r[1]).roundToInt().coerceIn(256, 4096)
+        cropping = false
+        cropOverlay.end()
+        cropBar.visibility = View.GONE
+        canvasView.inputLocked = false
+        fadeHud(1f, 200L)
+        if (w != canvasWidth || h != canvasHeight || l != 0 || t != 0) {
+            canvasWidth = w
+            canvasHeight = h
+            canvasView.resizeCanvas(w, h, l, t)
+            Toast.makeText(this, "${w} × ${h} px", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // =====================================================================
     // Step 15: radial QuickMenu, Page Assist, preferences
     // =====================================================================
 
@@ -3195,9 +3326,12 @@ class MainActivity : ComponentActivity() {
             override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
             override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
         })
-        guideGridButton.setOnClickListener { setGuideType(GuideType.GRID) }
-        guideIsoButton.setOnClickListener { setGuideType(GuideType.ISOMETRIC) }
-        guidePerspButton.setOnClickListener { setGuideType(GuideType.PERSPECTIVE) }
+        guideGridButton.setOnClickListener { setGuideType(GuideType.GRID); pushAssistParams() }
+        guideIsoButton.setOnClickListener { setGuideType(GuideType.ISOMETRIC); pushAssistParams() }
+        guidePerspButton.setOnClickListener { setGuideType(GuideType.PERSPECTIVE); pushAssistParams() }
+        findViewById<TextView>(R.id.guideAssistButton).setOnClickListener {
+            toggleDrawingAssist()
+        }
         findViewById<TextView>(R.id.guideDoneButton).setOnClickListener { closeGuideEditor() }
         findViewById<TextView>(R.id.guideColorButton).setOnClickListener {
             guideColorIndex = (guideColorIndex + 1) % guideColors.size
@@ -3982,6 +4116,13 @@ class MainActivity : ComponentActivity() {
         clippingCheck.isChecked = info.isClipped
         clippingCheck.setOnCheckedChangeListener { _, checked ->
             canvasView.setLayerClipped(layerId, checked)
+        }
+
+        val assistButton = content.findViewById<TextView>(R.id.layerAssistButton)
+        assistButton.isSelected = canvasView.assistEnabled
+        assistButton.setOnClickListener {
+            toggleDrawingAssist()
+            assistButton.isSelected = canvasView.assistEnabled
         }
 
         val groupButton = content.findViewById<TextView>(R.id.layerGroupButton)

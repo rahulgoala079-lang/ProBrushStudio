@@ -100,6 +100,11 @@
                 android:text="@string/layer_duplicate" />
 
             <TextView
+                android:id="@+id/layerAssistButton"
+                style="@style/TopButton"
+                android:text="@string/guide_assist" />
+
+            <TextView
                 android:id="@+id/layerGroupButton"
                 style="@style/TopButton"
                 android:text="@string/layer_group_button" />

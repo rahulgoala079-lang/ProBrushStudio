@@ -120,6 +120,15 @@
     <string name="anim_audio_failed">Could not load that audio file</string>
     <string name="action_export_psd">Export Layered .PSD</string>
     <string name="action_page_assist">Page Assist</string>
+    <string name="action_crop_resize">Crop &amp; Resize</string>
+    <string name="guide_assist">Assist</string>
+    <string name="brush_dilution">Dilution</string>
+    <string name="brush_charge">Charge</string>
+    <string name="brush_dual_none">Dual: None</string>
+    <string name="brush_dual_paper">Dual: Paper Grain</string>
+    <string name="brush_dual_canvas">Dual: Canvas Weave</string>
+    <string name="brush_dual_splatter">Dual: Splatter</string>
+    <string name="brush_dual_halftone">Dual: Halftone</string>
     <string name="action_prefs">Prefs</string>
     <string name="pref_left_handed">Left-Handed Interface</string>
     <string name="pref_dynamic_brush">Dynamic Brush Scaling</string>

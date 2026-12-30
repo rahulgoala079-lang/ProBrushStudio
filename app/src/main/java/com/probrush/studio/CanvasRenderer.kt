@@ -51,8 +51,8 @@ class LayerRestoreData(
 class CanvasRenderer(
     private val camera: Camera2D,
     private val brush: BrushSettings,
-    val canvasW: Int = Camera2D.CANVAS_SIZE,
-    val canvasH: Int = Camera2D.CANVAS_SIZE
+    var canvasW: Int = Camera2D.CANVAS_SIZE,
+    var canvasH: Int = Camera2D.CANVAS_SIZE
 ) : GLSurfaceView.Renderer {
 
     companion object {
@@ -104,10 +104,12 @@ layout(location = 4) in float aAlpha;
 layout(location = 5) in float aSeed;
 
 uniform mat4 uViewProj;
+uniform vec2 uCanvasSize;
 
 out vec2 vLocal;
 out float vAlpha;
 out float vSeed;
+out vec2 vCanvasPos;
 
 void main() {
     float c = cos(aRot);
@@ -118,6 +120,7 @@ void main() {
     vLocal = aQuad;
     vAlpha = aAlpha;
     vSeed = aSeed;
+    vCanvasPos = pos / max(uCanvasSize, vec2(1.0));
 }
 """
 
@@ -127,8 +130,13 @@ precision mediump float;
 in vec2 vLocal;
 in float vAlpha;
 in float vSeed;
+in vec2 vCanvasPos;
 
 uniform sampler2D uBrushTex;
+uniform sampler2D uWetTex;
+uniform float uWetMix;
+uniform sampler2D uDualTex;
+uniform float uDualOn;
 uniform sampler2D uGrainTex;
 uniform float uUseGrainTex;
 uniform float uGrainTile;
@@ -170,7 +178,19 @@ void main() {
     }
 
     float a = clamp(mask * vAlpha, 0.0, 1.0);
-    fragColor = vec4(uColor * a, a);
+    // Dual brush: a secondary mask texture multiplies the final alpha.
+    if (uDualOn > 0.5) {
+        float sec = texture(uDualTex, uv).r;
+        a *= mix(1.0, sec, 0.85);
+    }
+    // Wet mix: blend the paint already on the canvas into the brush colour.
+    vec3 col = uColor;
+    if (uWetMix > 0.001) {
+        vec4 under = texture(uWetTex, vCanvasPos);
+        vec3 underRgb = under.a > 0.001 ? under.rgb / under.a : uColor;
+        col = mix(uColor, underRgb, clamp(uWetMix, 0.0, 1.0));
+    }
+    fragColor = vec4(col * a, a);
 }
 """
 
@@ -751,6 +771,13 @@ void main() {
     private var uBrushViewProj = -1
     private var uBrushColor = -1
     private var uBrushGrainTex = -1
+    private var uBrushCanvasSize = -1
+    private var uBrushWetTex = -1
+    private var uBrushWetMix = -1
+    private var uBrushDualTex = -1
+    private var uBrushDualOn = -1
+    private var dualTex = 0
+    private var appliedDualIndex = -1
     private var uBrushUseGrainTex = -1
     private var uBrushGrainTile = -1
     private var grainTex = 0
@@ -1470,6 +1497,118 @@ void main() {
      * exported PNG carries true alpha. Row 0 of the composite FBO is the top of the
      * canvas, which is exactly the row order a Bitmap expects.
      */
+    // =====================================================================
+    // Crop & Resize canvas (runtime, keeps the GL context alive)
+    // =====================================================================
+
+    /** Deletes every canvas-sized render target so they can be rebuilt at a new size. */
+    private fun deleteCanvasTargets() {
+        val textures = intArrayOf(
+            compTexA, compTexB, thumbTex, carryTex[0], carryTex[1], selMaskTex, selTex,
+            adjSourceTex, blurTexA, blurTexB, refTex, liqTex[0], liqTex[1], tlTex, galTex,
+            exportTex
+        )
+        for (t in textures) if (t != 0) GLES30.glDeleteTextures(1, intArrayOf(t), 0)
+        compTexA = 0; compTexB = 0; thumbTex = 0
+        carryTex[0] = 0; carryTex[1] = 0
+        selMaskTex = 0; selTex = 0
+        adjSourceTex = 0; blurTexA = 0; blurTexB = 0; refTex = 0
+        liqTex[0] = 0; liqTex[1] = 0
+        tlTex = 0; galTex = 0; exportTex = 0
+        compositeTex = 0
+
+        val fbos = intArrayOf(
+            compFboA, compFboB, thumbFbo, carryFbo[0], carryFbo[1], selMaskFbo, selFbo,
+            adjSourceFbo, blurFboA, blurFboB, refFbo, liqFbo[0], liqFbo[1], tlFbo, galFbo,
+            exportFbo
+        )
+        for (f in fbos) if (f != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(f), 0)
+        compFboA = 0; compFboB = 0; thumbFbo = 0
+        carryFbo[0] = 0; carryFbo[1] = 0
+        selMaskFbo = 0; selFbo = 0
+        adjSourceFbo = 0; blurFboA = 0; blurFboB = 0; refFbo = 0
+        liqFbo[0] = 0; liqFbo[1] = 0
+        tlFbo = 0; galFbo = 0; exportFbo = 0
+    }
+
+    /** Draws [bitmap] into [layer] at the crop offset (new canvas size). */
+    private fun uploadBitmapToLayer(layer: PaintLayer, bitmap: Bitmap, offsetX: Int, offsetY: Int) {
+        val ids = IntArray(1)
+        GLES30.glGenTextures(1, ids, 0)
+        val tex = ids[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
+
+        val m = FloatArray(16)
+        val mvp = FloatArray(16)
+        Matrix.setIdentityM(m, 0)
+        Matrix.translateM(m, 0, -offsetX.toFloat(), -offsetY.toFloat(), 0f)
+        Matrix.multiplyMM(mvp, 0, canvasOrtho, 0, m, 0)
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, layer.fbo)
+        GLES30.glViewport(0, 0, canvasW, canvasH)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        GLES30.glUseProgram(quadProgram)
+        GLES30.glUniformMatrix4fv(uQuadMatrix, 1, false, mvp, 0)
+        GLES30.glUniform2f(uQuadSize, bitmap.width.toFloat(), bitmap.height.toFloat())
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
+        GLES30.glUniform1i(uQuadSampler, 0)
+        drawUnitQuad()
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glDeleteTextures(1, intArrayOf(tex), 0)
+    }
+
+    /**
+     * Crop & Resize: GPU FBO pass that copies every layer into new (newW x newH) FBOs at
+     * the crop offset, rebuilds every render target, updates the ortho projection and
+     * clears the undo history. Runs on the GL thread.
+     */
+    fun resizeCanvas(newW: Int, newH: Int, offsetX: Int, offsetY: Int) {
+        val w = newW.coerceIn(256, 4096)
+        val h = newH.coerceIn(256, 4096)
+        if (w == canvasW && h == canvasH && offsetX == 0 && offsetY == 0) return
+        drawPendingDabs()
+
+        val saved = ArrayList<Pair<PaintLayer, Bitmap>>()
+        for (i in 0 until layers.count) {
+            val l = layers.get(i)
+            if (l.isBackground) continue
+            val bmp = readLayerBitmap(l) ?: continue
+            saved.add(Pair(l, bmp))
+        }
+
+        deleteCanvasTargets()
+        canvasW = w
+        canvasH = h
+        canvasOrtho[0] = 2f / canvasW
+        canvasOrtho[5] = 2f / canvasH
+        layers.rebuildGl(w, h)
+
+        createCompositeTargets()
+        createThumbnailTarget()
+        createCarryTarget()
+        createSelectionTargets()
+        createAdjustmentTarget()
+        createBlurTargets()
+        createReferenceTarget()
+        createLiquifyTargets()
+        createTimeLapseTarget()
+        createGalleryThumbTarget()
+
+        undoManager?.release()
+        undoManager = UndoManager(layers, canvasW, canvasH)
+
+        for ((layer, bmp) in saved) uploadBitmapToLayer(layer, bmp, offsetX, offsetY)
+
+        selFloating = false
+        adjActive = false
+        compositeDirty = true
+        notifyLayers()
+        notifyHistory()
+    }
+
     fun exportBitmap(transparent: Boolean) {
         if (compositeFbo == 0) return
 
@@ -1558,7 +1697,7 @@ void main() {
         lineVbo = 0
         polyVbo = 0
 
-        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex[0], carryTex[1], selMaskTex, selTex, adjSourceTex, blurTexA, blurTexB, refTex, liqTex[0], liqTex[1], tlTex, galTex, textTex, exportTex, curveLutTex)
+        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex[0], carryTex[1], selMaskTex, selTex, adjSourceTex, blurTexA, blurTexB, refTex, liqTex[0], liqTex[1], tlTex, galTex, textTex, exportTex, curveLutTex, dualTex)
         for (t in textures) {
             if (t != 0) GLES30.glDeleteTextures(1, intArrayOf(t), 0)
         }
@@ -1610,6 +1749,8 @@ void main() {
         exportTex = 0
         exportSize = 0
         curveLutTex = 0
+        dualTex = 0
+        appliedDualIndex = -1
         liqActive = false
         adjActive = false
         if (selStencilRb != 0) {
@@ -1673,6 +1814,11 @@ void main() {
             uBrushViewProj = GLES30.glGetUniformLocation(brushProgram, "uViewProj")
             uBrushColor = GLES30.glGetUniformLocation(brushProgram, "uColor")
             uBrushGrainTex = GLES30.glGetUniformLocation(brushProgram, "uGrainTex")
+            uBrushCanvasSize = GLES30.glGetUniformLocation(brushProgram, "uCanvasSize")
+            uBrushWetTex = GLES30.glGetUniformLocation(brushProgram, "uWetTex")
+            uBrushWetMix = GLES30.glGetUniformLocation(brushProgram, "uWetMix")
+            uBrushDualTex = GLES30.glGetUniformLocation(brushProgram, "uDualTex")
+            uBrushDualOn = GLES30.glGetUniformLocation(brushProgram, "uDualOn")
             uBrushUseGrainTex = GLES30.glGetUniformLocation(brushProgram, "uUseGrainTex")
             uBrushGrainTile = GLES30.glGetUniformLocation(brushProgram, "uGrainTile")
             uBrushGrain = GLES30.glGetUniformLocation(brushProgram, "uGrain")
@@ -2096,6 +2242,36 @@ void main() {
     /** Regenerates the stamp whenever the selected brush (kind / hardness) changed. */
     private var appliedCustomStamp: Bitmap? = null
 
+    /** Uploads the dual-brush secondary mask (paper / canvas / splatter / halftone). */
+    private fun ensureDualTexture() {
+        val index = brush.dualBrush
+        if (index <= 0) {
+            appliedDualIndex = 0
+            return
+        }
+        if (index == appliedDualIndex && dualTex != 0) return
+        val name = when (index) {
+            1 -> "grains/cold_press_paper"
+            2 -> "grains/canvas_weave"
+            3 -> "shapes/ink_splatter"
+            else -> "grains/halftone_screen"
+        }
+        val bmp = assetBitmapLoader?.invoke(name) ?: return
+        if (dualTex == 0) {
+            val ids = IntArray(1)
+            GLES30.glGenTextures(1, ids, 0)
+            dualTex = ids[0]
+        }
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, dualTex)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_REPEAT)
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        appliedDualIndex = index
+    }
+
     /** Uploads the bundled 512x512 grain texture when the brush references one. */
     private fun ensureGrainTexture() {
         val name = brush.assetGrain
@@ -2230,6 +2406,28 @@ void main() {
         }
         GLES30.glUniform1f(uBrushGrain, brush.grain)
         GLES30.glUniform1f(uBrushWetEdge, brush.wetEdge)
+        GLES30.glUniform2f(uBrushCanvasSize, canvasW.toFloat(), canvasH.toFloat())
+        // Wet mix: the last composite is bound read-only for the dilution lookup.
+        if (brush.dilution > 0.001f && compositeTex != 0) {
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, compositeTex)
+            GLES30.glUniform1i(uBrushWetTex, 2)
+            GLES30.glUniform1f(uBrushWetMix, brush.dilution.coerceIn(0f, 1f))
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        } else {
+            GLES30.glUniform1f(uBrushWetMix, 0f)
+        }
+        // Dual brush secondary texture.
+        ensureDualTexture()
+        if (dualTex != 0 && brush.dualBrush > 0) {
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, dualTex)
+            GLES30.glUniform1i(uBrushDualTex, 3)
+            GLES30.glUniform1f(uBrushDualOn, 1f)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        } else {
+            GLES30.glUniform1f(uBrushDualOn, 0f)
+        }
         if (grainTex != 0 && appliedGrainName != null) {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, grainTex)
