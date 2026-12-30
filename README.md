@@ -69,6 +69,7 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `PressureCurveView.kt` | 180x120dp pressure / velocity response curve (3 handles, 256 LUT) |
 | `BrushAssetLoader.kt` | Loads bundled 512x512 brush shape + grain PNGs from assets/brushes |
 | `GalleryAdapter.kt` | Elevated artwork cards: white-composited thumbs, press scale, ••• menu |
+| `AnimationAudioManager.kt` | Audio track import, MediaPlayer preview, MP4 mux source |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
 | `ProSlider.kt` | Vertical Procreate slider (tapered thumb) for size and opacity |
@@ -194,6 +195,21 @@ Share dialog at the end.
   pinch-scales / rotates with two; ✓ rasterises it onto the layer, ✕ removes it.
 - **First launch** — when the gallery is empty, "Artwork 1" (2048×2048, white) is
   created automatically so the app never opens to a blank gallery.
+
+## Selection suite & animation audio
+
+- **Magic Wand** (`SelectionManager.wandMask`): scanline flood fill of the contiguous
+  colour region under a tap on the active layer, with a live threshold; the resulting
+  8-bit mask is uploaded straight into the selection mask texture so the existing lift,
+  transform and apply pipeline works unchanged.
+- **Feather** blurs that mask (separable box blur, up to 24 px) before lifting,
+  **Invert** restores the layer and lifts everything outside the previous mask, and
+  **Colour Fill** mode fills any closed lasso / rectangle selection with the active
+  colour and bakes it immediately.
+- **Animation audio**: 🎵 Add Audio in the Animation Settings popover imports an
+  mp3 / wav / m4a file, previews it through `MediaPlayer` in sync with frame playback
+  and `AnimationExporter` muxes the audio track (MediaExtractor -> MediaMuxer) into the
+  exported MP4.
 
 ## Gallery UI
 
