@@ -23,6 +23,11 @@ enum class SelectionMode(val label: String) {
 class SelectionManager {
 
     companion object {
+        const val HIT_NONE = 0
+        const val HIT_INSIDE = 1
+        const val HIT_HANDLE_FIRST = 2      // 2..5 corners, 6..9 edges, 10 rotation
+        const val HIT_ROTATE = 10
+
         /**
          * Scanline flood fill of the contiguous colour region under (sx, sy).
          * Returns an 8-bit coverage mask (0..255), feathered and optionally inverted.
@@ -125,12 +130,6 @@ class SelectionManager {
         }
     }
 
-    companion object {
-        const val HIT_NONE = 0
-        const val HIT_INSIDE = 1
-        const val HIT_HANDLE_FIRST = 2      // 2..5 corners, 6..9 edges, 10 rotation
-        const val HIT_ROTATE = 10
-    }
 
     var mode: SelectionMode = SelectionMode.FREEHAND
 
