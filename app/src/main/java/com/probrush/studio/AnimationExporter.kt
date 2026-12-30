@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.media.Image
 import android.media.MediaCodec
+import android.media.MediaExtractor
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
