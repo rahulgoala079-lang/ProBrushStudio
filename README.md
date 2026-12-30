@@ -129,7 +129,32 @@ draw call, so all copies render together. The guide lines are a screen-space ove
 (`#8038BDF8`, drawn with a tiny line shader over the viewport) — they never touch the
 layer FBOs or the exported PNG.
 
-## Colour adjustments (Step 7, part 1)
+## Colour adjustments (Step 7)
+
+The Adjustments (magic wand) icon opens a popover with **Hue, Saturation, Brightness**,
+**Color Balance**, **Gaussian Blur**, **Bloom (Glow)** and **Sharpen**.
+
+Every adjustment is non-destructive: the active layer is cloned into `adjSourceTex`,
+an undo entry is pushed, and each slider move re-renders a `#version 300 es` shader
+from that untouched source into the layer.
+
+- **HSB / Color Balance** — un-premultiply → RGB↔HSV → hue (`±180°`), saturation
+  (`0–200%`), brightness (`±100%`) → additive colour balance → re-premultiply; fully
+  transparent pixels stay zero (no dark fringes).
+- **Gaussian Blur** — two-pass separable blur (horizontal into a ping-pong FBO, then
+  vertical into the layer), normalised 17-tap kernel, radius up to 64 px, linear
+  sampling offsets, premultiplied-safe.
+- **Bloom (Glow)** — threshold extract of the highlights → horizontal + vertical blur
+  (Size) → additive/screen composite back over the source with Burn strength.
+- **Sharpen** — 3x3 unsharp mask, amount 0–100%, result clamped to the alpha so
+  premultiplied edges stay valid.
+
+The bottom capsule shows the sliders with live readouts, a **Before** toggle, **Reset**,
+**✕ Cancel** (restores the snapshot and drops the undo entry) and **✓ Apply** (bakes the
+preview; undo restores the original). Toolbar and sidebar hide while adjusting, the
+canvas ignores touches, and Back cancels the adjustment.
+
+
 
 The Adjustments (magic wand) icon opens a popover with **Hue, Saturation, Brightness**,
 **Color Balance** and two disabled "coming soon" rows (Gaussian Blur, Bloom).
