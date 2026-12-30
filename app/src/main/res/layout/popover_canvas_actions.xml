@@ -38,6 +38,21 @@
         android:text="@string/action_animation_assist" />
 
     <TextView
+        android:id="@+id/actionImportObj"
+        style="@style/PopoverRow"
+        android:text="@string/action_import_obj" />
+
+    <TextView
+        android:id="@+id/actionSample3d"
+        style="@style/PopoverRow"
+        android:text="@string/action_sample_3d" />
+
+    <TextView
+        android:id="@+id/actionTextureSheet"
+        style="@style/PopoverRow"
+        android:text="@string/action_texture_sheet" />
+
+    <TextView
         android:id="@+id/actionReference"
         style="@style/PopoverRow"
         android:text="@string/action_reference" />

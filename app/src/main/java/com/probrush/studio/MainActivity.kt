@@ -99,6 +99,16 @@ class MainActivity : ComponentActivity() {
     // Step 11: ColorDrop + typography text tool
     private val colorDrop = ColorDropManager()
 
+    // 3D PBR painting mode
+    private lateinit var model3dViewer: Model3DViewer
+    private lateinit var pbrTopBar: View
+    private var pbrMode = false
+    private var pbrMaterialPopup: PopupWindow? = null
+
+    private val objPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) loadObjModel(uri)
+    }
+
     // Step 13: curves card + warp tabs
     private lateinit var curvesCard: View
     private lateinit var curvesView: CurvesView
@@ -350,6 +360,14 @@ class MainActivity : ComponentActivity() {
         transformModeDistort = findViewById(R.id.transformModeDistort)
         transformModeWarp = findViewById(R.id.transformModeWarp)
         wireCurvesAndFilters()
+
+        model3dViewer = findViewById(R.id.model3dViewer)
+        pbrTopBar = findViewById(R.id.pbrTopBar)
+        findViewById<TextView>(R.id.pbrMaterialButton).setOnClickListener { showPbrMaterialPopover() }
+        findViewById<TextView>(R.id.pbrSheetButton).setOnClickListener {
+            model3dViewer.showTextureSheet = !model3dViewer.showTextureSheet
+        }
+        findViewById<TextView>(R.id.pbrExitButton).setOnClickListener { exit3dMode() }
         ProcreateSpringAnimator.attachPressBounce(
             galleryButton, canvasActionsButton, adjustmentsButton, selectionButton,
             undoButton, redoButton, brushLibraryButton, smudgeButton, eraserButton,
@@ -419,6 +437,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         canvasView.onResume()
+        if (pbrMode) model3dViewer.onResume()
         canvasView.requestRender()
     }
 
@@ -429,6 +448,7 @@ class MainActivity : ComponentActivity() {
         adjustmentsPopup?.dismiss()
         if (!returningToGallery) saveProject()
         canvasView.onPause()
+        if (pbrMode) model3dViewer.onPause()
     }
 
     override fun onDestroy() {
@@ -550,6 +570,15 @@ class MainActivity : ComponentActivity() {
 
     /** Closes whatever floating panel is open. Returns true when something was closed. */
     private fun handleBackPanel(): Boolean {
+        val pbrPopup = pbrMaterialPopup
+        if (pbrPopup != null && pbrPopup.isShowing) {
+            pbrPopup.dismiss()
+            return true
+        }
+        if (pbrMode) {
+            exit3dMode()
+            return true
+        }
         if (animation.playing) {
             stopAnimationPlayback()
             return true
@@ -671,6 +700,19 @@ class MainActivity : ComponentActivity() {
         content.findViewById<TextView>(R.id.actionAnimationAssist).setOnClickListener {
             popup.dismiss()
             toggleAnimationAssist()
+        }
+        content.findViewById<TextView>(R.id.actionImportObj).setOnClickListener {
+            popup.dismiss()
+            objPicker.launch("*/*")
+        }
+        content.findViewById<TextView>(R.id.actionSample3d).setOnClickListener {
+            popup.dismiss()
+            enter3dMode(ObjModelLoader.buildSampleSphere())
+        }
+        content.findViewById<TextView>(R.id.actionTextureSheet).setOnClickListener {
+            popup.dismiss()
+            if (!pbrMode) enter3dMode(ObjModelLoader.buildSampleSphere())
+            model3dViewer.showTextureSheet = !model3dViewer.showTextureSheet
         }
         content.findViewById<TextView>(R.id.actionAnimationAssist).text =
             (if (animation.active) "\u2713  " else "    ") +
@@ -1583,6 +1625,133 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread { renderAnimationFrame(ids, holds, index + 1) }
             }.start()
         }
+    }
+
+    // =====================================================================
+    // 3D PBR painting mode
+    // =====================================================================
+
+    private fun loadObjModel(uri: android.net.Uri) {
+        Thread {
+            val mesh = try {
+                val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                if (text != null) ObjModelLoader.parse(text) else null
+            } catch (e: Exception) {
+                null
+            }
+            runOnUiThread {
+                if (mesh == null) {
+                    Toast.makeText(this, R.string.pbr_obj_failed, Toast.LENGTH_SHORT).show()
+                } else {
+                    enter3dMode(mesh)
+                }
+            }
+        }.start()
+    }
+
+    private fun enter3dMode(mesh: ObjMesh) {
+        pbrMode = true
+        pbrTopBar.visibility = View.VISIBLE
+        model3dViewer.visibility = View.VISIBLE
+        model3dViewer.onResume()
+        model3dViewer.setMesh(mesh)
+        canvasView.inputLocked = true
+        fadeHud(0f, 150L)
+    }
+
+    private fun exit3dMode() {
+        if (!pbrMode) return
+        pbrMode = false
+        pbrMaterialPopup?.dismiss()
+        model3dViewer.visibility = View.GONE
+        model3dViewer.onPause()
+        pbrTopBar.visibility = View.GONE
+        canvasView.inputLocked = false
+        fadeHud(1f, 200L)
+    }
+
+    /** Procreate-style 3-channel material picker (Color / Roughness / Metallic). */
+    private fun showPbrMaterialPopover() {
+        pbrMaterialPopup?.dismiss()
+        val content = layoutInflater.inflate(R.layout.popover_pbr_material, null)
+        val albedoRow = content.findViewById<TextView>(R.id.pbrChannelAlbedo)
+        val roughRow = content.findViewById<TextView>(R.id.pbrChannelRoughness)
+        val metalRow = content.findViewById<TextView>(R.id.pbrChannelMetallic)
+        val roughLabel = content.findViewById<TextView>(R.id.pbrRoughnessLabel)
+        val metalLabel = content.findViewById<TextView>(R.id.pbrMetallicLabel)
+        val roughSeek = content.findViewById<SeekBar>(R.id.pbrRoughnessSeek)
+        val metalSeek = content.findViewById<SeekBar>(R.id.pbrMetallicSeek)
+
+        fun refresh() {
+            albedoRow.text = (if (model3dViewer.pbr.paintAlbedo) "\u2713  " else "    ") +
+                getString(R.string.pbr_channel_albedo)
+            roughRow.text = (if (model3dViewer.pbr.paintRoughness) "\u2713  " else "    ") +
+                getString(R.string.pbr_channel_roughness)
+            metalRow.text = (if (model3dViewer.pbr.paintMetallic) "\u2713  " else "    ") +
+                getString(R.string.pbr_channel_metallic)
+            roughLabel.text = "Brush Roughness  " +
+                (model3dViewer.pbr.brushRoughness * 100f).roundToInt() + "%"
+            metalLabel.text = "Brush Metallic  " +
+                (model3dViewer.pbr.brushMetallic * 100f).roundToInt() + "%"
+        }
+
+        roughSeek.progress = (model3dViewer.pbr.brushRoughness * 100f).roundToInt()
+        metalSeek.progress = (model3dViewer.pbr.brushMetallic * 100f).roundToInt()
+        refresh()
+
+        albedoRow.setOnClickListener {
+            model3dViewer.pbr.paintAlbedo = !model3dViewer.pbr.paintAlbedo
+            refresh()
+        }
+        roughRow.setOnClickListener {
+            model3dViewer.pbr.paintRoughness = !model3dViewer.pbr.paintRoughness
+            refresh()
+        }
+        metalRow.setOnClickListener {
+            model3dViewer.pbr.paintMetallic = !model3dViewer.pbr.paintMetallic
+            refresh()
+        }
+        roughSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                model3dViewer.pbr.brushRoughness = progress / 100f
+                refresh()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        metalSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                model3dViewer.pbr.brushMetallic = progress / 100f
+                refresh()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+
+        val presetRows = intArrayOf(
+            R.id.pbrPresetGold, R.id.pbrPresetSteel, R.id.pbrPresetClay,
+            R.id.pbrPresetPlastic, R.id.pbrPresetChrome
+        )
+        for (i in presetRows.indices) {
+            content.findViewById<TextView>(presetRows[i]).setOnClickListener {
+                model3dViewer.pbr.applyPreset(i)
+                roughSeek.progress = (model3dViewer.pbr.brushRoughness * 100f).roundToInt()
+                metalSeek.progress = (model3dViewer.pbr.brushMetallic * 100f).roundToInt()
+                refresh()
+                model3dViewer.refreshMaterial()
+            }
+        }
+
+        val density = resources.displayMetrics.density
+        val popup = PopupWindow(content, (260f * density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT, true)
+        popup.isOutsideTouchable = true
+        popup.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        popup.elevation = 14f * density
+        popup.setOnDismissListener { pbrMaterialPopup = null }
+        popup.showAsDropDown(findViewById(R.id.pbrMaterialButton), 0, (4f * density).toInt())
+        pbrMaterialPopup = popup
     }
 
     // =====================================================================

@@ -836,6 +836,50 @@
         android:layout_marginRight="10dp"
         android:layout_marginBottom="12dp" />
 
+    <!-- 3D PBR painting mode -->
+    <com.probrush.studio.Model3DViewer
+        android:id="@+id/model3dViewer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/pbrTopBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="14dp"
+        android:paddingTop="14dp"
+        android:paddingRight="14dp"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/pbr_mode_title"
+            android:textColor="@color/text_primary"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/pbrMaterialButton"
+            style="@style/TopButton"
+            android:text="@string/pbr_material_button" />
+
+        <TextView
+            android:id="@+id/pbrSheetButton"
+            style="@style/TopButton"
+            android:text="@string/pbr_sheet_button" />
+
+        <TextView
+            android:id="@+id/pbrExitButton"
+            style="@style/TopButton"
+            android:text="@string/transform_cancel" />
+    </LinearLayout>
+
     <!-- ColorDrop ghost droplet that follows the finger -->
     <View
         android:id="@+id/colorDroplet"
