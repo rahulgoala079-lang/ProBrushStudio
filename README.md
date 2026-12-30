@@ -235,6 +235,19 @@ Share dialog at the end.
   and `AnimationExporter` muxes the audio track (MediaExtractor -> MediaMuxer) into the
   exported MP4.
 
+## Brush Library crash fix & flat toolbar
+
+Tapping the Brush icon crashed because the category tab icon array had 7 entries while
+the category list grew to 8 with **Manga & Screentones** — `categoryIcons[i]` threw
+IndexOutOfBounds when the tabs were built. The array now has an `ic_cat_manga` icon and
+indexes with `i % size`. The popover open is wrapped in a try/catch (a toast is shown
+instead of crashing), and `ProcreateSpringAnimator.popIn` posts itself when the view is
+not measured yet, so it never uses a NaN pivot.
+
+The top toolbar is a flat weighted row: 11 icons with `layout_weight=1` (36dp tall,
+4dp padding, 1dp side margins) and a 24dp Color Disc pinned at the right, inside 6dp
+padding — all 12 items always fit a 360dp screen with no horizontal clipping.
+
 ## Gallery Delete All & HUD fixes
 
 - The artwork context menu gains a **Delete All** row (same 48dp row, 20dp red sweep
