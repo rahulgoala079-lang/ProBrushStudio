@@ -362,6 +362,25 @@ Ember, Lightning / Crackle, Starfield / Galaxy, Bubbles) — 30 new presets, 61 
 Their 256x256 tip and grain textures are generated lazily on the GL thread when a brush
 is first picked, so the library opens instantly.
 
+## Procreate 5-tab Actions popover
+
+The Wrench popover is now a 320dp obsidian card with an icon tab bar — **Add | Canvas |
+Share | Video | Prefs** — and a scrollable row list per tab.
+
+- **Add**: Insert a Photo, Add Text, Cut, Copy, Paste.
+- **Canvas**: Crop & Resize, Animation Assist, Page Assist, Drawing Guide, Edit Drawing
+  Guide, Reference, 3D Painting, Manga Studio, Flip Canvas Horizontally, Rotate Screen,
+  Reset View.
+- **Share**: PSD, **PDF** (Android PdfDocument), **JPEG 95%**, PNG HD, Transparent PNG,
+  **Multi-Page PDF** (one page per layer), **PNG Files (ZIP)** (ZipOutputStream),
+  Animated GIF, Animated MP4.
+- **Video**: Time-Lapse Replay, Export Time-Lapse Video.
+- **Prefs**: Light Interface, Right-Hand Interface, Brush Cursor, Dynamic Brush Scaling,
+  Rapid Undo Delay slider (0.1–1.5 s) and Selection Mask Visibility slider (0–100 %).
+
+Also adds 10 classic **Organic** brushes — Rainforest, Snow Gum, Mountain Ash, Paper
+Daisy, Swordgrass, Wildgrass, Twig, Reed, Bamboo, Sable (131 brushes in total).
+
 ## Brush Library redesign
 
 The popover keeps its `#F21C1C1E` obsidian glass card and adds a **🔍 Search** field
