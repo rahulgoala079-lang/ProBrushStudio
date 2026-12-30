@@ -265,6 +265,21 @@ brush fragment shader is dual-texture: `uBrushTex` carries the stamp alpha and
 `uGrainTex` the tiled paper grain, so a light press shows grain while a hard press
 fills in smoothly.
 
+## Selection & Transform bottom bars
+
+Both bars are full-width capsules (`#F21C1C1E`, 22dp corners, 8dp screen margin) built
+from a `BottomPill` style: 40dp min height, 11sp bold, `singleLine` + `maxLines=1` +
+`ellipsize=none` with 10dp padding, so no label ever wraps. In the Transform bar
+**Cancel (✕)** (red-tinted) and **Apply (✓)** (`#0A84FF`) are pinned at the two ends and
+the Uniform / Distort / Warp / Flip H / Flip V / Duplicate / Cut pills live in a centred
+`HorizontalScrollView`. The Selection bar scrolls Lasso / Rect / Wand / Invert / Fill
+next to a 72dp-wide Feather slider and Select All. Pills are not focusable in touch mode
+and fire on the first tap with a CLOCK_TICK haptic and a blue selected highlight.
+
+The composite now destination-outs the selection mask from the active layer before
+drawing the floating selection, so a Distort / Warp preview can never show the unwarped
+pixels as a ghost copy underneath.
+
 ## Live stroke stabilisation
 
 Every incoming touch sample (including `getHistoricalX/Y`) passes through a 3-stage
