@@ -1433,6 +1433,24 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
 
     private fun onDownSelection(event: MotionEvent) {
         camera.screenToCanvas(event.x, event.y, canvasPoint)
+        if (selection.mode == SelectionMode.MAGIC_WAND && !selection.transforming) {
+            // Magic wand: tap a colour to select the contiguous region under it.
+            val wx = canvasPoint[0]
+            val wy = canvasPoint[1]
+            val thr = selection.threshold
+            val feather = selection.feather
+            queueEvent {
+                renderer.selectionWand(wx, wy, thr, feather, false) { l, t, r, b ->
+                    post {
+                        selection.setRect(l, t, r, b)
+                        onSelectionChanged?.invoke()
+                    }
+                }
+            }
+            requestRender()
+            mode = MODE_NONE
+            return
+        }
         if (selection.transforming && selection.warpMode != 0) {
             // Distort / Warp: grab the nearest mesh control point.
             val hitR = handleHitRadius() * 1.8f
@@ -1584,6 +1602,25 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
             return
         }
         liftSelection()
+        if (selection.colorFill) {
+            // Colour Fill mode: the closed selection is filled with the active colour.
+            queueEvent { renderer.selectionFillColor(brush.color) }
+            queueEvent { renderer.selectionApply() }
+            requestRender()
+        }
+    }
+
+    /** Invert Selection: restores the layer and re-lifts everything outside the mask. */
+    fun selectionInvert() {
+        queueEvent {
+            renderer.selectionInvert { l, t, r, b ->
+                post {
+                    selection.setRect(l, t, r, b)
+                    onSelectionChanged?.invoke()
+                }
+            }
+        }
+        requestRender()
     }
 
     private fun liftSelection() {

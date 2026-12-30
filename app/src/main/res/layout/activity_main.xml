@@ -216,6 +216,28 @@
             android:text="@string/selection_rect" />
 
         <TextView
+            android:id="@+id/selectionWandButton"
+            style="@style/TopButton"
+            android:text="@string/selection_wand" />
+
+        <TextView
+            android:id="@+id/selectionInvertButton"
+            style="@style/TopButton"
+            android:text="@string/selection_invert" />
+
+        <TextView
+            android:id="@+id/selectionFillButton"
+            style="@style/TopButton"
+            android:text="@string/selection_fill" />
+
+        <SeekBar
+            android:id="@+id/selectionFeatherSeek"
+            android:layout_width="80dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:max="100" />
+
+        <TextView
             android:id="@+id/selectionAllButton"
             style="@style/TopButton"
             android:text="@string/selection_all" />

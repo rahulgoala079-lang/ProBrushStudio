@@ -528,6 +528,19 @@ void main() {
 """
 
         // ---- selection: flat white fill (stencil mask) -------------------------
+        // ---- selection colour fill: solid colour through the selection mask -----
+        private const val SEL_FILL_FRAGMENT_SHADER = """#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uMask;
+uniform vec4 uColor;
+out vec4 fragColor;
+void main() {
+    float a = texture(uMask, vUv).a;
+    fragColor = vec4(uColor.rgb * a, a);
+}
+"""
+
         private const val FLAT_FRAGMENT_SHADER = """#version 300 es
 precision mediump float;
 out vec4 fragColor;
@@ -964,6 +977,11 @@ void main() {
     private var selEraseProgram = 0
     private var uFlatMatrix = -1
     private var uFlatSize = -1
+    private var selFillProgram = 0
+    private var uSelFillMatrix = -1
+    private var uSelFillSize = -1
+    private var uSelFillMask = -1
+    private var uSelFillColor = -1
     private var uSelLiftMatrix = -1
     private var uSelLiftSize = -1
     private var uSelLiftLayer = -1
@@ -1501,7 +1519,7 @@ void main() {
         }
         layers.release()
 
-        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, blendProgram, shadowProgram, smudgeProgram, pickupProgram, lineProgram, flatProgram, selLiftProgram, selEraseProgram, adjProgram, blurProgram, bloomExtractProgram, bloomCompositeProgram, sharpenProgram, liquifyProgram, onionProgram, curvesProgram, gradientProgram, chromaticProgram, halftoneProgram)) {
+        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, blendProgram, shadowProgram, smudgeProgram, pickupProgram, lineProgram, flatProgram, selLiftProgram, selEraseProgram, adjProgram, blurProgram, bloomExtractProgram, bloomCompositeProgram, sharpenProgram, liquifyProgram, onionProgram, selFillProgram, curvesProgram, gradientProgram, chromaticProgram, halftoneProgram)) {
             if (p != 0) GLES30.glDeleteProgram(p)
         }
         brushProgram = 0
@@ -1523,6 +1541,7 @@ void main() {
         liquifyProgram = 0
         onionProgram = 0
         meshWarp.release()
+        selFillProgram = 0
         curvesProgram = 0
         gradientProgram = 0
         chromaticProgram = 0
@@ -1629,6 +1648,13 @@ void main() {
         smudgeProgram = linkProgram(BRUSH_VERTEX_SHADER, SMUDGE_FRAGMENT_SHADER)
         pickupProgram = linkProgram(QUAD_VERTEX_SHADER, CARRY_FRAGMENT_SHADER)
         flatProgram = linkProgram(QUAD_VERTEX_SHADER, FLAT_FRAGMENT_SHADER)
+        selFillProgram = linkProgram(QUAD_VERTEX_SHADER, SEL_FILL_FRAGMENT_SHADER)
+        if (selFillProgram != 0) {
+            uSelFillMatrix = GLES30.glGetUniformLocation(selFillProgram, "uMatrix")
+            uSelFillSize = GLES30.glGetUniformLocation(selFillProgram, "uSize")
+            uSelFillMask = GLES30.glGetUniformLocation(selFillProgram, "uMask")
+            uSelFillColor = GLES30.glGetUniformLocation(selFillProgram, "uColor")
+        }
         selLiftProgram = linkProgram(QUAD_VERTEX_SHADER, SEL_LIFT_FRAGMENT_SHADER)
         selEraseProgram = linkProgram(QUAD_VERTEX_SHADER, SEL_ERASE_FRAGMENT_SHADER)
         adjProgram = linkProgram(QUAD_VERTEX_SHADER, ADJUST_FRAGMENT_SHADER)
@@ -2808,6 +2834,27 @@ void main() {
         GLES30.glDisable(GLES30.GL_STENCIL_TEST)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
 
+        liftMaskedLayer(layer)
+        Matrix.setIdentityM(selMatrix, 0)
+        selFloating = true
+        compositeDirty = true
+    }
+
+    /** Updates the canvas-space transform of the floating selection. */
+    fun selectionSetTransform(matrix: FloatArray) {
+        System.arraycopy(matrix, 0, selMatrix, 0, 16)
+        compositeDirty = true
+    }
+
+    /** Distort / Warp state of the floating selection (mode 0 uniform, 1 distort, 2 warp). */
+    fun selectionSetWarp(mode: Int, points: FloatArray) {
+        selWarpMode = mode
+        System.arraycopy(points, 0, selMeshPoints, 0, minOf(points.size, 32))
+        compositeDirty = true
+    }
+
+    /** Lifts the masked pixels of [layer] into the floating selection and erases them. */
+    private fun liftMaskedLayer(layer: PaintLayer) {
         // 5. lift: selection = layer * mask
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, selFbo)
         GLES30.glViewport(0, 0, canvasW, canvasH)
@@ -2842,22 +2889,134 @@ void main() {
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
 
-        Matrix.setIdentityM(selMatrix, 0)
-        selFloating = true
+    }
+
+    /** Lifts pixels using an arbitrary 8-bit coverage mask (wand / invert / feather). */
+    fun selectionLiftMask(mask: ByteArray) {
+        val layer = layers.activeLayer ?: return
+        if (layer.isBackground) return
+        if (selMaskFbo == 0 || selFbo == 0) return
+        val n = canvasW * canvasH
+        if (mask.size < n) return
+        drawPendingDabs()
+        undoManager?.pushPixels(layer.id)
+        notifyHistory()
+
+        val buf = ByteBuffer.allocateDirect(n * 4).order(ByteOrder.nativeOrder())
+        for (i in 0 until n) {
+            val a = mask[i].toInt() and 0xFF
+            buf.put(255.toByte())
+            buf.put(255.toByte())
+            buf.put(255.toByte())
+            buf.put(a.toByte())
+        }
+        buf.position(0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, selMaskTex)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, canvasW, canvasH, 0,
+            GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf
+        )
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        liftMaskedLayer(layer)
+    }
+
+    /**
+     * Magic-wand selection: flood fills the contiguous colour region under
+     * ([x], [y]) on the active layer and lifts it. Reports the bounding box.
+     */
+    fun selectionWand(
+        x: Float,
+        y: Float,
+        threshold: Float,
+        feather: Float,
+        invert: Boolean,
+        onDone: (Float, Float, Float, Float) -> Unit
+    ) {
+        val layer = layers.activeLayer ?: return
+        if (layer.isBackground) return
+        val pixels = readLayerPixels(layer) ?: return
+        val mask = SelectionManager.wandMask(
+            pixels, canvasW, canvasH,
+            x.toInt().coerceIn(0, canvasW - 1), y.toInt().coerceIn(0, canvasH - 1),
+            threshold, feather, invert
+        ) ?: return
+        var minX = canvasW
+        var minY = canvasH
+        var maxX = 0
+        var maxY = 0
+        for (py in 0 until canvasH) {
+            for (px in 0 until canvasW) {
+                if ((mask[py * canvasW + px].toInt() and 0xFF) > 8) {
+                    if (px < minX) minX = px
+                    if (px > maxX) maxX = px
+                    if (py < minY) minY = py
+                    if (py > maxY) maxY = py
+                }
+            }
+        }
+        selectionLiftMask(mask)
+        onDone(minX.toFloat(), minY.toFloat(), (maxX + 1).toFloat(), (maxY + 1).toFloat())
+    }
+
+    /** Colour Fill mode: fills the floating selection with [color] through the mask. */
+    fun selectionFillColor(color: Int) {
+        if (!selFloating || selFbo == 0 || selMaskFbo == 0) return
+        if (selFillProgram == 0) return
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, selFbo)
+        GLES30.glViewport(0, 0, canvasW, canvasH)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        GLES30.glUseProgram(selFillProgram)
+        GLES30.glUniformMatrix4fv(uSelFillMatrix, 1, false, unitToNdc, 0)
+        GLES30.glUniform2f(uSelFillSize, 1f, 1f)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, selMaskTex)
+        GLES30.glUniform1i(uSelFillMask, 0)
+        GLES30.glUniform4f(
+            uSelFillColor,
+            Color.red(color) / 255f, Color.green(color) / 255f, Color.blue(color) / 255f, 1f
+        )
+        drawUnitQuad()
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         compositeDirty = true
     }
 
-    /** Updates the canvas-space transform of the floating selection. */
-    fun selectionSetTransform(matrix: FloatArray) {
-        System.arraycopy(matrix, 0, selMatrix, 0, 16)
-        compositeDirty = true
-    }
-
-    /** Distort / Warp state of the floating selection (mode 0 uniform, 1 distort, 2 warp). */
-    fun selectionSetWarp(mode: Int, points: FloatArray) {
-        selWarpMode = mode
-        System.arraycopy(points, 0, selMeshPoints, 0, minOf(points.size, 32))
-        compositeDirty = true
+    /** Invert Selection: restores the layer and lifts everything outside the mask. */
+    fun selectionInvert(onDone: (Float, Float, Float, Float) -> Unit) {
+        if (!selFloating || selMaskFbo == 0) return
+        val n = canvasW * canvasH
+        val buf = ByteBuffer.allocateDirect(n * 4).order(ByteOrder.nativeOrder())
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, selMaskFbo)
+        GLES30.glReadPixels(0, 0, canvasW, canvasH, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        buf.position(0)
+        val mask = ByteArray(n)
+        for (i in 0 until n) {
+            buf.position(i * 4 + 3)
+            val a = buf.get().toInt() and 0xFF
+            mask[i] = (255 - a).toByte()
+        }
+        // Put the lifted pixels back, then lift the inverted region.
+        undoManager?.restoreTopPixels()
+        undoManager?.dropTopPixels()
+        selFloating = false
+        notifyHistory()
+        var minX = canvasW
+        var minY = canvasH
+        var maxX = 0
+        var maxY = 0
+        for (py in 0 until canvasH) {
+            for (px in 0 until canvasW) {
+                if ((mask[py * canvasW + px].toInt() and 0xFF) > 8) {
+                    if (px < minX) minX = px
+                    if (px > maxX) maxX = px
+                    if (py < minY) minY = py
+                    if (py > maxY) maxY = py
+                }
+            }
+        }
+        selectionLiftMask(mask)
+        onDone(minX.toFloat(), minY.toFloat(), (maxX + 1).toFloat(), (maxY + 1).toFloat())
     }
 
     /** Bakes the transformed selection into the active layer and ends the transform. */

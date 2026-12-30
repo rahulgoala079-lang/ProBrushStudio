@@ -11,6 +11,10 @@
     <string name="gallery_share_failed">Could not share that artwork</string>
     <string name="gallery_custom_size">Custom Size</string>
     <string name="gallery_more">•••</string>
+    <string name="selection_wand">Wand</string>
+    <string name="selection_invert">Invert</string>
+    <string name="selection_fill">Fill</string>
+    <string name="selection_feather">Feather</string>
     <string name="gallery_new_canvas">New Canvas</string>
     <string name="gallery_save">Save</string>
     <string name="gallery_preset_screen_full">Screen Size · 1080 × 2400</string>

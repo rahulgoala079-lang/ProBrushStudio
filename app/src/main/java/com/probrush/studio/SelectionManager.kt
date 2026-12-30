@@ -12,7 +12,8 @@ import kotlin.math.sin
 enum class SelectionMode(val label: String) {
     FREEHAND("Lasso"),
     RECTANGLE("Rect"),
-    ALL("All")
+    ALL("All"),
+    MAGIC_WAND("Wand")
 }
 
 /**
@@ -20,6 +21,109 @@ enum class SelectionMode(val label: String) {
  * transform (move / scale / rotate / flip) applied to the lifted pixels.
  */
 class SelectionManager {
+
+    companion object {
+        /**
+         * Scanline flood fill of the contiguous colour region under (sx, sy).
+         * Returns an 8-bit coverage mask (0..255), feathered and optionally inverted.
+         */
+        fun wandMask(
+            pixels: IntArray,
+            w: Int,
+            h: Int,
+            sx: Int,
+            sy: Int,
+            threshold: Float,
+            feather: Float,
+            invert: Boolean
+        ): ByteArray? {
+            if (w <= 0 || h <= 0 || pixels.size < w * h) return null
+            val seed = pixels[sy * w + sx]
+            val tol = (threshold.coerceIn(0f, 1f) * 255f).toInt()
+            val mask = ByteArray(w * h)
+            val visited = BooleanArray(w * h)
+            val stack = IntArray(1 shl 16)
+            var sp = 0
+            fun push(x: Int, y: Int) {
+                if (sp + 2 > stack.size) return
+                stack[sp++] = x
+                stack[sp++] = y
+            }
+            fun match(c: Int): Boolean {
+                val dr = kotlin.math.abs(((c shr 16) and 0xFF) - ((seed shr 16) and 0xFF))
+                val dg = kotlin.math.abs(((c shr 8) and 0xFF) - ((seed shr 8) and 0xFF))
+                val db = kotlin.math.abs((c and 0xFF) - (seed and 0xFF))
+                val da = kotlin.math.abs(((c ushr 24) and 0xFF) - ((seed ushr 24) and 0xFF))
+                return maxOf(dr, dg, db, da) <= tol
+            }
+            push(sx, sy)
+            while (sp > 0) {
+                val y = stack[--sp]
+                var x = stack[--sp]
+                while (x > 0 && match(pixels[y * w + x - 1]) && !visited[y * w + x - 1]) x--
+                var spanUp = false
+                var spanDown = false
+                while (x < w && match(pixels[y * w + x]) && !visited[y * w + x]) {
+                    visited[y * w + x] = true
+                    mask[y * w + x] = 255.toByte()
+                    if (y > 0) {
+                        val up = match(pixels[(y - 1) * w + x]) && !visited[(y - 1) * w + x]
+                        if (up && !spanUp) {
+                            push(x, y - 1)
+                            spanUp = true
+                        } else if (!up) spanUp = false
+                    }
+                    if (y < h - 1) {
+                        val dn = match(pixels[(y + 1) * w + x]) && !visited[(y + 1) * w + x]
+                        if (dn && !spanDown) {
+                            push(x, y + 1)
+                            spanDown = true
+                        } else if (!dn) spanDown = false
+                    }
+                    x++
+                }
+            }
+            if (feather > 0.001f) featherMask(mask, w, h, (feather.coerceIn(0f, 1f) * 24f).toInt())
+            if (invert) {
+                for (i in mask.indices) mask[i] = (255 - (mask[i].toInt() and 0xFF)).toByte()
+            }
+            return mask
+        }
+
+        /** Box blur of an 8-bit mask (soft edges). */
+        fun featherMask(mask: ByteArray, w: Int, h: Int, radius: Int) {
+            if (radius <= 0) return
+            val tmp = ByteArray(mask.size)
+            for (y in 0 until h) {
+                var sum = 0
+                for (x in -radius..radius) {
+                    sum += mask[y * w + x.coerceIn(0, w - 1)].toInt() and 0xFF
+                }
+                val span = radius * 2 + 1
+                for (x in 0 until w) {
+                    tmp[y * w + x] = (sum / span).toByte()
+                    val outIdx = (x - radius).coerceIn(0, w - 1)
+                    val inIdx = (x + radius + 1).coerceIn(0, w - 1)
+                    sum += (mask[y * w + inIdx].toInt() and 0xFF) -
+                        (mask[y * w + outIdx].toInt() and 0xFF)
+                }
+            }
+            for (x in 0 until w) {
+                var sum = 0
+                for (y in -radius..radius) {
+                    sum += tmp[y.coerceIn(0, h - 1) * w + x].toInt() and 0xFF
+                }
+                val span = radius * 2 + 1
+                for (y in 0 until h) {
+                    mask[y * w + x] = (sum / span).toByte()
+                    val outIdx = (y - radius).coerceIn(0, h - 1)
+                    val inIdx = (y + radius + 1).coerceIn(0, h - 1)
+                    sum += (tmp[inIdx * w + x].toInt() and 0xFF) -
+                        (tmp[outIdx * w + x].toInt() and 0xFF)
+                }
+            }
+        }
+    }
 
     companion object {
         const val HIT_NONE = 0
@@ -56,6 +160,18 @@ class SelectionManager {
 
     /** 0 = Uniform (matrix), 1 = Distort (4 corners), 2 = Warp (16-point mesh). */
     var warpMode = 0
+
+    /** Colour Fill mode: a closed lasso / rectangle selection is filled immediately. */
+    var colorFill: Boolean = false
+
+    /** Magic wand tolerance, 0..1. */
+    var threshold: Float = 0.25f
+
+    /** Feather the selection mask edges, 0..1 (0 = hard edge). */
+    var feather: Float = 0f
+
+    /** Last mask used (for Invert Selection). */
+    var lastMask: ByteArray? = null
 
     /** 16 control points (x/y pairs) of the warp mesh in canvas pixels. */
     val meshPoints = FloatArray(32)

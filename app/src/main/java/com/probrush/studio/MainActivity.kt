@@ -3866,6 +3866,28 @@ class MainActivity : ComponentActivity() {
         findViewById<TextView>(R.id.selectionAllButton).setOnClickListener {
             canvasView.selectAllLayer()
         }
+        findViewById<TextView>(R.id.selectionWandButton).setOnClickListener {
+            canvasView.setSelectionMode(SelectionMode.MAGIC_WAND)
+        }
+        findViewById<TextView>(R.id.selectionInvertButton).setOnClickListener {
+            canvasView.selectionInvert()
+        }
+        val fillButton = findViewById<TextView>(R.id.selectionFillButton)
+        fillButton.setOnClickListener {
+            canvasView.selection.colorFill = !canvasView.selection.colorFill
+            fillButton.isSelected = canvasView.selection.colorFill
+        }
+        findViewById<SeekBar>(R.id.selectionFeatherSeek).setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    canvasView.selection.feather = progress / 100f
+                    canvasView.selection.threshold = 0.05f + progress * 0.009f
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            }
+        )
 
         findViewById<TextView>(R.id.transformFlipH).setOnClickListener {
             canvasView.flipSelectionHorizontal()
