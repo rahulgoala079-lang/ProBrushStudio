@@ -149,6 +149,8 @@
     <string name="share_png_zip">PNG Files (ZIP)</string>
     <string name="share_layers">Share Layers</string>
     <string name="share_image">Share Image</string>
+    <string name="pref_sound_fx">Sound Effects</string>
+    <string name="pref_brush_asmr">Brush ASMR (Paper Scratch)</string>
     <string name="pref_light_interface">Light Interface</string>
     <string name="pref_right_hand">Right-Hand Interface</string>
     <string name="pref_brush_cursor">Brush Cursor</string>

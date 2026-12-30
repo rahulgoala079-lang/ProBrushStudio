@@ -239,6 +239,9 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     /** Fired on the UI thread with the QuickShape banner text ("Line Created", ...). */
     var onQuickShape: ((String) -> Unit)? = null
 
+    /** Brush ASMR: stroke speed (0..1) and whether the brush is a textured medium. */
+    var onBrushScratch: ((Float, Boolean) -> Unit)? = null
+
     /** Fired on the UI thread when four fingers tap the canvas (radial QuickMenu). */
     var onQuickMenu: ((Float, Float) -> Unit)? = null
 
@@ -1322,6 +1325,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     /** Ends the interpolated stroke and lets the renderer draw its tail and refresh the thumbnail. */
     private fun finishStroke() {
         removeCallbacks(quickShapeRunnable)
+        onBrushScratch?.invoke(0f, false)
         if (savedStrokeSize > 0f) {
             brush.size = savedStrokeSize
             savedStrokeSize = -1f
@@ -1478,6 +1482,9 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         val st = stabilizer.process(assistOut[0], assistOut[1], event.eventTime)
         interpolator.addPoint(st[0], st[1], pressure)
         recordStrokePoint(st[0], st[1])
+        val scratchVel = (hypot(st[0] - lastDrawX, st[1] - lastDrawY) /
+            (brush.size.coerceAtLeast(1f) * 0.5f)).coerceIn(0f, 1f)
+        onBrushScratch?.invoke(scratchVel, brush.grain > 0.35f)
         lastDrawX = st[0]
         lastDrawY = st[1]
         lastDrawPressure = pressure

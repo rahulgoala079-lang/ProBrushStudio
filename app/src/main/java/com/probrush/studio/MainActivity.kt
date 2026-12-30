@@ -129,6 +129,7 @@ class MainActivity : ComponentActivity() {
     private val keyframes = KeyframeAnimator()
     private val animationAudio by lazy { AnimationAudioManager(this) }
     private val cameraTrack = CameraTrackManager()
+    private val soundFx by lazy { SoundFxManager(this) }
 
     private val audioPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -621,6 +622,7 @@ class MainActivity : ComponentActivity() {
 
         undoButton.setOnClickListener { view ->
             tick(view)
+            soundFx.playUndoRedo(false)
             canvasView.undo()
             showToastPill(getString(R.string.action_undo))
             if (animation.active) refreshFrameThumbs()
@@ -628,6 +630,7 @@ class MainActivity : ComponentActivity() {
 
         redoButton.setOnClickListener { view ->
             tick(view)
+            soundFx.playUndoRedo(true)
             canvasView.redo()
             showToastPill(getString(R.string.action_redo))
         }
@@ -947,6 +950,25 @@ class MainActivity : ComponentActivity() {
 
         fun buildPrefs() {
             box.removeAllViews()
+            addRow(
+                (if (soundFx.soundEffectsEnabled) "\u2713  " else "    ") +
+                    getString(R.string.pref_sound_fx)
+            ) {
+                soundFx.soundEffectsEnabled = !soundFx.soundEffectsEnabled
+                getSharedPreferences("probrush_prefs", MODE_PRIVATE).edit()
+                    .putBoolean("sound_fx", soundFx.soundEffectsEnabled).apply()
+                if (soundFx.soundEffectsEnabled) soundFx.playLayerAction()
+                selectTab(4)
+            }
+            addRow(
+                (if (soundFx.brushAsmrEnabled) "\u2713  " else "    ") +
+                    getString(R.string.pref_brush_asmr)
+            ) {
+                soundFx.brushAsmrEnabled = !soundFx.brushAsmrEnabled
+                getSharedPreferences("probrush_prefs", MODE_PRIVATE).edit()
+                    .putBoolean("brush_asmr", soundFx.brushAsmrEnabled).apply()
+                selectTab(4)
+            }
             addRow(
                 (if (lightInterface) "\u2713  " else "    ") + getString(R.string.pref_light_interface)
             ) { setLightInterface(!lightInterface) }
@@ -1613,7 +1635,17 @@ class MainActivity : ComponentActivity() {
             eyedropper.sampledColor = canvasView.brush.color
         }
 
-        canvasView.onQuickShape = { banner -> showToastPill(banner) }
+        soundFx.soundEffectsEnabled = getSharedPreferences("probrush_prefs", MODE_PRIVATE)
+            .getBoolean("sound_fx", true)
+        soundFx.brushAsmrEnabled = getSharedPreferences("probrush_prefs", MODE_PRIVATE)
+            .getBoolean("brush_asmr", false)
+        canvasView.onQuickShape = { banner ->
+            showToastPill(banner)
+            soundFx.playQuickShapeSnap()
+        }
+        canvasView.onBrushScratch = { velocity, textured ->
+            soundFx.updateBrushScratch(velocity, textured)
+        }
 
         canvasView.onQuickHistory = { isUndo ->
             showToastPill(getString(if (isUndo) R.string.action_undo else R.string.action_redo))
@@ -3697,6 +3729,7 @@ class MainActivity : ComponentActivity() {
 
     private fun applyColorDrop() {
         canvasView.colorDropCommit()
+        soundFx.playColorDrop()
         finishColorDrop()
     }
 
@@ -4782,7 +4815,10 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        addLayerButton.setOnClickListener { canvasView.addLayer() }
+        addLayerButton.setOnClickListener {
+            soundFx.playLayerAction()
+            canvasView.addLayer()
+        }
         closeDrawerButton.setOnClickListener { closeDrawer() }
         drawerScrim.setOnClickListener { closeDrawer() }
 
