@@ -950,24 +950,28 @@ class MainActivity : ComponentActivity() {
 
         fun buildPrefs() {
             box.removeAllViews()
-            addRow(
-                (if (soundFx.soundEffectsEnabled) "\u2713  " else "    ") +
-                    getString(R.string.pref_sound_fx)
-            ) {
+            val soundRow = addRow("") { }
+            soundRow.text = (if (soundFx.soundEffectsEnabled) "\u2713  " else "    ") +
+                getString(R.string.pref_sound_fx)
+            soundRow.setOnClickListener {
+                tick(it)
                 soundFx.soundEffectsEnabled = !soundFx.soundEffectsEnabled
                 getSharedPreferences("probrush_prefs", MODE_PRIVATE).edit()
                     .putBoolean("sound_fx", soundFx.soundEffectsEnabled).apply()
+                soundRow.text = (if (soundFx.soundEffectsEnabled) "\u2713  " else "    ") +
+                    getString(R.string.pref_sound_fx)
                 if (soundFx.soundEffectsEnabled) soundFx.playLayerAction()
-                selectTab(4)
             }
-            addRow(
-                (if (soundFx.brushAsmrEnabled) "\u2713  " else "    ") +
-                    getString(R.string.pref_brush_asmr)
-            ) {
+            val asmrRow = addRow("") { }
+            asmrRow.text = (if (soundFx.brushAsmrEnabled) "\u2713  " else "    ") +
+                getString(R.string.pref_brush_asmr)
+            asmrRow.setOnClickListener {
+                tick(it)
                 soundFx.brushAsmrEnabled = !soundFx.brushAsmrEnabled
                 getSharedPreferences("probrush_prefs", MODE_PRIVATE).edit()
                     .putBoolean("brush_asmr", soundFx.brushAsmrEnabled).apply()
-                selectTab(4)
+                asmrRow.text = (if (soundFx.brushAsmrEnabled) "\u2713  " else "    ") +
+                    getString(R.string.pref_brush_asmr)
             }
             addRow(
                 (if (lightInterface) "\u2713  " else "    ") + getString(R.string.pref_light_interface)
