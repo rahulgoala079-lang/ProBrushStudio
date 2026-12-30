@@ -12,8 +12,8 @@
 
     <com.probrush.studio.BrushStrokePreview
         android:id="@+id/brushPreview"
-        android:layout_width="150dp"
-        android:layout_height="44dp"
+        android:layout_width="96dp"
+        android:layout_height="40dp"
         android:background="@drawable/bg_thumb" />
 
     <LinearLayout

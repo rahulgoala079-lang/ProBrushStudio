@@ -1,7 +1,5 @@
 package com.probrush.studio
 
-import kotlin.math.PI
-
 /** Which procedural texture the brush stamp uses (see [BrushTextureGenerator]). */
 object BrushTextureKind {
     const val PENCIL = 0
@@ -10,10 +8,23 @@ object BrushTextureKind {
     const val AIRBRUSH = 3
     const val WATERCOLOR = 4
     const val CHARCOAL = 5
+    const val PASTEL = 6
+    const val DRY_INK = 7
+    const val BRISTLE = 8
+    const val FLAT = 9
+    const val GOUACHE = 10
+    const val NOZZLE = 11
+    const val HARD_AIR = 12
+    const val SPRAY = 13
+    const val GLOW = 14
+    const val BOKEH = 15
+    const val SMOKE = 16
+    const val SCRIPT = 17
+    const val MARKER = 18
 }
 
 /**
- * A complete brush definition. [BrushPresets] holds the six built-in brushes; the
+ * A complete brush definition. [BrushPresets] holds the 26 built-in brushes; the
  * preset is copied into [BrushSettings] when the user picks it in the Brush Library.
  */
 class BrushPreset(
@@ -37,131 +48,219 @@ class BrushPreset(
     val pressureOpacity: Float
 )
 
-/** The six built-in Procreate-style brushes. */
+/**
+ * The 26 built-in Procreate-style brushes across six categories:
+ * Sketching, Inking, Painting, Calligraphy, Airbrushing and Luminance & FX.
+ */
 object BrushPresets {
 
+    const val SKETCHING = "Sketching"
+    const val INKING = "Inking"
+    const val PAINTING = "Painting"
+    const val CALLIGRAPHY = "Calligraphy"
+    const val AIRBRUSHING = "Airbrushing"
+    const val LUMINANCE = "Luminance & FX"
+
+    val CATEGORIES: List<String> = listOf(
+        SKETCHING, INKING, PAINTING, CALLIGRAPHY, AIRBRUSHING, LUMINANCE
+    )
+
+    private fun brush(
+        id: String,
+        name: String,
+        category: String,
+        kind: Int,
+        size: Float,
+        opacity: Float,
+        flow: Float,
+        spacing: Float,
+        hardness: Float,
+        scatter: Float = 0f,
+        angle: Float = 0f,
+        rotationJitter: Float = 0f,
+        grain: Float = 0.2f,
+        wetEdge: Float = 0f,
+        streamline: Float = 0.2f,
+        taper: Float = 0.6f,
+        pressureSize: Float = 0.4f,
+        pressureOpacity: Float = 0.4f
+    ): BrushPreset = BrushPreset(
+        id, name, category, kind, size, opacity, flow, spacing, hardness, scatter, angle,
+        rotationJitter, grain, wetEdge, streamline, taper, pressureSize, pressureOpacity
+    )
+
     val ALL: List<BrushPreset> = listOf(
-        BrushPreset(
-            id = "hb-pencil",
-            name = "HB Sketch Pencil",
-            category = "Sketching",
-            textureKind = BrushTextureKind.PENCIL,
-            size = 18f,
-            opacity = 0.90f,
-            flow = 0.35f,
-            spacing = 0.05f,
-            hardness = 0.45f,
-            scatter = 0.35f,
-            angle = 0f,
-            rotationJitter = 0.30f,
-            grain = 0.85f,
-            wetEdge = 0f,
-            streamline = 0.12f,
-            taper = 0.75f,
-            pressureSize = 0.55f,
-            pressureOpacity = 0.80f
+        // ---- Sketching --------------------------------------------------------
+        brush(
+            "6b-pencil", "6B Pencil", SKETCHING, BrushTextureKind.PENCIL,
+            size = 24f, opacity = 0.85f, flow = 0.30f, spacing = 0.05f, hardness = 0.35f,
+            scatter = 0.30f, rotationJitter = 0.30f, grain = 0.95f, streamline = 0.10f,
+            taper = 0.70f, pressureSize = 0.55f, pressureOpacity = 0.85f
         ),
-        BrushPreset(
-            id = "technical-ink",
-            name = "Technical Ink Pen",
-            category = "Inking",
-            textureKind = BrushTextureKind.INK,
-            size = 10f,
-            opacity = 1.0f,
-            flow = 1.0f,
-            spacing = 0.02f,
-            hardness = 0.95f,
-            scatter = 0f,
-            angle = 0f,
-            rotationJitter = 0f,
-            grain = 0.05f,
-            wetEdge = 0f,
-            streamline = 0.85f,
-            taper = 1.0f,
-            pressureSize = 0.85f,
-            pressureOpacity = 0.35f
+        brush(
+            "hb-pencil", "HB Sketch Pencil", SKETCHING, BrushTextureKind.PENCIL,
+            size = 14f, opacity = 0.90f, flow = 0.35f, spacing = 0.05f, hardness = 0.50f,
+            scatter = 0.20f, rotationJitter = 0.20f, grain = 0.70f, streamline = 0.15f,
+            taper = 0.75f, pressureSize = 0.55f, pressureOpacity = 0.80f
         ),
-        BrushPreset(
-            id = "chisel-marker",
-            name = "Chisel / Copic Marker",
-            category = "Markers",
-            textureKind = BrushTextureKind.CHISEL,
-            size = 42f,
-            opacity = 0.80f,
-            flow = 0.32f,
-            spacing = 0.04f,
-            hardness = 0.80f,
-            scatter = 0.02f,
-            angle = (35.0 * PI / 180.0).toFloat(),
-            rotationJitter = 0f,
-            grain = 0.12f,
-            wetEdge = 0.10f,
-            streamline = 0.20f,
-            taper = 0.20f,
-            pressureSize = 0.30f,
-            pressureOpacity = 0.60f
+        brush(
+            "peppermint", "Peppermint", SKETCHING, BrushTextureKind.PENCIL,
+            size = 30f, opacity = 0.80f, flow = 0.40f, spacing = 0.06f, hardness = 0.30f,
+            scatter = 0.25f, rotationJitter = 0.45f, grain = 0.60f, streamline = 0.25f,
+            taper = 0.55f, pressureSize = 0.45f, pressureOpacity = 0.60f
         ),
-        BrushPreset(
-            id = "soft-airbrush",
-            name = "Soft Airbrush",
-            category = "Airbrush",
-            textureKind = BrushTextureKind.AIRBRUSH,
-            size = 80f,
-            opacity = 1.0f,
-            flow = 0.15f,
-            spacing = 0.03f,
-            hardness = 0.0f,
-            scatter = 0f,
-            angle = 0f,
-            rotationJitter = 1f,
-            grain = 0f,
-            wetEdge = 0f,
-            streamline = 0.10f,
-            taper = 0.10f,
-            pressureSize = 0.45f,
-            pressureOpacity = 0.70f
+        brush(
+            "soft-pastel", "Soft Pastel", SKETCHING, BrushTextureKind.PASTEL,
+            size = 44f, opacity = 0.75f, flow = 0.45f, spacing = 0.08f, hardness = 0.25f,
+            scatter = 0.35f, rotationJitter = 0.60f, grain = 0.90f, streamline = 0.10f,
+            taper = 0.35f, pressureSize = 0.40f, pressureOpacity = 0.65f
         ),
-        BrushPreset(
-            id = "watercolor-wash",
-            name = "Watercolor Wash",
-            category = "Painting",
-            textureKind = BrushTextureKind.WATERCOLOR,
-            size = 60f,
-            opacity = 0.85f,
-            flow = 0.30f,
-            spacing = 0.06f,
-            hardness = 0.30f,
-            scatter = 0.15f,
-            angle = 0f,
-            rotationJitter = 1f,
-            grain = 0.45f,
-            wetEdge = 0.85f,
-            streamline = 0.25f,
-            taper = 0.30f,
-            pressureSize = 0.35f,
-            pressureOpacity = 0.65f
+        brush(
+            "willow-charcoal", "Willow Charcoal", SKETCHING, BrushTextureKind.CHARCOAL,
+            size = 38f, opacity = 0.85f, flow = 0.50f, spacing = 0.07f, hardness = 0.20f,
+            scatter = 0.45f, rotationJitter = 0.85f, grain = 0.95f, streamline = 0.08f,
+            taper = 0.40f, pressureSize = 0.50f, pressureOpacity = 0.70f
         ),
-        BrushPreset(
-            id = "textured-charcoal",
-            name = "Textured Charcoal / Pastel",
-            category = "Charcoal",
-            textureKind = BrushTextureKind.CHARCOAL,
-            size = 34f,
-            opacity = 0.95f,
-            flow = 0.45f,
-            spacing = 0.20f,
-            hardness = 0.30f,
-            scatter = 0.65f,
-            angle = 0f,
-            rotationJitter = 1f,
-            grain = 1.0f,
-            wetEdge = 0f,
-            streamline = 0.10f,
-            taper = 0.50f,
-            pressureSize = 0.40f,
-            pressureOpacity = 0.75f
+
+        // ---- Inking -----------------------------------------------------------
+        brush(
+            "technical-pen", "Technical Pen", INKING, BrushTextureKind.INK,
+            size = 10f, opacity = 1.0f, flow = 1.0f, spacing = 0.02f, hardness = 0.95f,
+            grain = 0.05f, streamline = 0.85f, taper = 1.0f,
+            pressureSize = 0.15f, pressureOpacity = 0.10f
+        ),
+        brush(
+            "studio-pen", "Studio Pen", INKING, BrushTextureKind.INK,
+            size = 18f, opacity = 1.0f, flow = 0.90f, spacing = 0.03f, hardness = 0.85f,
+            grain = 0.05f, streamline = 0.55f, taper = 0.85f,
+            pressureSize = 0.70f, pressureOpacity = 0.25f
+        ),
+        brush(
+            "syrup", "Syrup", INKING, BrushTextureKind.INK,
+            size = 28f, opacity = 1.0f, flow = 0.95f, spacing = 0.03f, hardness = 0.80f,
+            grain = 0.05f, streamline = 0.70f, taper = 1.0f,
+            pressureSize = 0.60f, pressureOpacity = 0.20f
+        ),
+        brush(
+            "dry-ink", "Dry Ink", INKING, BrushTextureKind.DRY_INK,
+            size = 20f, opacity = 0.90f, flow = 0.70f, spacing = 0.04f, hardness = 0.55f,
+            grain = 0.85f, streamline = 0.40f, taper = 0.60f,
+            pressureSize = 0.45f, pressureOpacity = 0.50f
+        ),
+        brush(
+            "fine-liner", "Fine Liner", INKING, BrushTextureKind.INK,
+            size = 4f, opacity = 1.0f, flow = 1.0f, spacing = 0.02f, hardness = 0.98f,
+            grain = 0.02f, streamline = 0.80f, taper = 0.95f,
+            pressureSize = 0.20f, pressureOpacity = 0.10f
+        ),
+
+        // ---- Painting ---------------------------------------------------------
+        brush(
+            "round-oil", "Round Oil Brush", PAINTING, BrushTextureKind.BRISTLE,
+            size = 46f, opacity = 0.95f, flow = 0.65f, spacing = 0.05f, hardness = 0.50f,
+            scatter = 0.15f, rotationJitter = 0.30f, grain = 0.75f, streamline = 0.25f,
+            taper = 0.40f, pressureSize = 0.50f, pressureOpacity = 0.55f
+        ),
+        brush(
+            "flat-acrylic", "Flat Acrylic", PAINTING, BrushTextureKind.FLAT,
+            size = 56f, opacity = 1.0f, flow = 0.80f, spacing = 0.06f, hardness = 0.70f,
+            rotationJitter = 0.10f, grain = 0.55f, streamline = 0.30f,
+            taper = 0.25f, pressureSize = 0.40f, pressureOpacity = 0.45f
+        ),
+        brush(
+            "watercolor-wash", "Watercolor Wash", PAINTING, BrushTextureKind.WATERCOLOR,
+            size = 64f, opacity = 0.55f, flow = 0.35f, spacing = 0.08f, hardness = 0.15f,
+            scatter = 0.25f, rotationJitter = 0.70f, grain = 0.80f, wetEdge = 0.70f,
+            streamline = 0.20f, taper = 0.30f, pressureSize = 0.35f, pressureOpacity = 0.60f
+        ),
+        brush(
+            "gouache", "Gouache", PAINTING, BrushTextureKind.GOUACHE,
+            size = 48f, opacity = 1.0f, flow = 0.85f, spacing = 0.05f, hardness = 0.60f,
+            scatter = 0.10f, rotationJitter = 0.20f, grain = 0.50f, streamline = 0.25f,
+            taper = 0.35f, pressureSize = 0.45f, pressureOpacity = 0.50f
+        ),
+        brush(
+            "dry-bristle", "Dry Bristle", PAINTING, BrushTextureKind.BRISTLE,
+            size = 52f, opacity = 0.80f, flow = 0.55f, spacing = 0.14f, hardness = 0.40f,
+            scatter = 0.30f, rotationJitter = 0.50f, grain = 0.90f, streamline = 0.15f,
+            taper = 0.30f, pressureSize = 0.40f, pressureOpacity = 0.65f
+        ),
+
+        // ---- Calligraphy ------------------------------------------------------
+        brush(
+            "monoline", "Monoline", CALLIGRAPHY, BrushTextureKind.INK,
+            size = 16f, opacity = 1.0f, flow = 1.0f, spacing = 0.02f, hardness = 0.95f,
+            grain = 0.03f, streamline = 1.0f, taper = 1.0f,
+            pressureSize = 0.05f, pressureOpacity = 0.05f
+        ),
+        brush(
+            "brush-pen", "Brush Pen", CALLIGRAPHY, BrushTextureKind.INK,
+            size = 30f, opacity = 1.0f, flow = 0.95f, spacing = 0.03f, hardness = 0.80f,
+            grain = 0.05f, streamline = 0.60f, taper = 0.95f,
+            pressureSize = 0.85f, pressureOpacity = 0.30f
+        ),
+        brush(
+            "chisel-marker", "Chisel Marker", CALLIGRAPHY, BrushTextureKind.MARKER,
+            size = 34f, opacity = 0.80f, flow = 0.70f, spacing = 0.04f, hardness = 0.75f,
+            angle = 35f, rotationJitter = 0.05f, grain = 0.20f, streamline = 0.50f,
+            taper = 0.35f, pressureSize = 0.30f, pressureOpacity = 0.30f
+        ),
+        brush(
+            "script", "Script", CALLIGRAPHY, BrushTextureKind.SCRIPT,
+            size = 24f, opacity = 1.0f, flow = 0.95f, spacing = 0.03f, hardness = 0.60f,
+            grain = 0.10f, streamline = 0.55f, taper = 1.0f,
+            pressureSize = 0.80f, pressureOpacity = 0.35f
+        ),
+
+        // ---- Airbrushing ------------------------------------------------------
+        brush(
+            "soft-airbrush", "Soft Airbrush", AIRBRUSHING, BrushTextureKind.AIRBRUSH,
+            size = 96f, opacity = 0.55f, flow = 0.20f, spacing = 0.04f, hardness = 0.10f,
+            grain = 0.05f, streamline = 0.30f, taper = 0.20f,
+            pressureSize = 0.30f, pressureOpacity = 0.60f
+        ),
+        brush(
+            "medium-nozzle", "Medium Nozzle", AIRBRUSHING, BrushTextureKind.NOZZLE,
+            size = 70f, opacity = 0.75f, flow = 0.35f, spacing = 0.04f, hardness = 0.35f,
+            grain = 0.10f, streamline = 0.30f, taper = 0.20f,
+            pressureSize = 0.30f, pressureOpacity = 0.55f
+        ),
+        brush(
+            "hard-airbrush", "Hard Airbrush", AIRBRUSHING, BrushTextureKind.HARD_AIR,
+            size = 54f, opacity = 0.90f, flow = 0.50f, spacing = 0.04f, hardness = 0.65f,
+            grain = 0.15f, streamline = 0.30f, taper = 0.25f,
+            pressureSize = 0.35f, pressureOpacity = 0.50f
+        ),
+        brush(
+            "noise-spray", "Noise Spray", AIRBRUSHING, BrushTextureKind.SPRAY,
+            size = 78f, opacity = 0.65f, flow = 0.45f, spacing = 0.10f, hardness = 0.25f,
+            scatter = 0.60f, rotationJitter = 1.0f, grain = 0.90f, streamline = 0.15f,
+            taper = 0.25f, pressureSize = 0.35f, pressureOpacity = 0.65f
+        ),
+
+        // ---- Luminance & FX ---------------------------------------------------
+        brush(
+            "light-pen", "Light Pen", LUMINANCE, BrushTextureKind.GLOW,
+            size = 40f, opacity = 0.90f, flow = 0.70f, spacing = 0.03f, hardness = 0.50f,
+            grain = 0.05f, streamline = 0.50f, taper = 0.70f,
+            pressureSize = 0.45f, pressureOpacity = 0.40f
+        ),
+        brush(
+            "glimmer-bokeh", "Glimmer / Bokeh", LUMINANCE, BrushTextureKind.BOKEH,
+            size = 60f, opacity = 0.70f, flow = 0.45f, spacing = 0.22f, hardness = 0.30f,
+            scatter = 0.55f, rotationJitter = 1.0f, grain = 0.80f, streamline = 0.10f,
+            taper = 0.20f, pressureSize = 0.40f, pressureOpacity = 0.70f
+        ),
+        brush(
+            "soft-smoke", "Soft Smoke / Cloud", LUMINANCE, BrushTextureKind.SMOKE,
+            size = 110f, opacity = 0.45f, flow = 0.25f, spacing = 0.12f, hardness = 0.10f,
+            scatter = 0.50f, rotationJitter = 1.0f, grain = 0.60f, streamline = 0.10f,
+            taper = 0.20f, pressureSize = 0.35f, pressureOpacity = 0.70f
         )
     )
 
-    fun byId(id: String): BrushPreset = ALL.firstOrNull { it.id == id } ?: ALL[0]
+    fun byCategory(category: String): List<BrushPreset> = ALL.filter { it.category == category }
+
+    /** The default brush (6B Pencil). */
+    val DEFAULT: BrushPreset get() = ALL[0]
 }

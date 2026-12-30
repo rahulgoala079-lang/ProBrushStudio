@@ -102,12 +102,96 @@ void main() {
         fall = 1.0 - smoothstep(edge * 0.70, edge, r);
         fall *= 0.72 + 0.28 * fbm(vUv * 12.0);
         grain = fbm(vUv * 26.0);
-    } else {
-        // Charcoal / pastel: rough high-frequency grain.
+    } else if (uKind == 5) {
+        // Charcoal: rough high-frequency grain.
         float n1 = vnoise(vUv * 110.0);
         float n2 = vnoise(vUv * 36.0);
         fall = (1.0 - smoothstep(0.35, 1.0, r)) * (0.40 + 0.60 * n1) * (0.55 + 0.45 * n2);
         grain = n1;
+    } else if (uKind == 6) {
+        // Soft pastel: wide powdery texture with heavy grain.
+        float n1 = vnoise(vUv * 90.0);
+        float n2 = fbm(vUv * 18.0);
+        fall = (1.0 - smoothstep(0.30, 1.0, r)) * (0.45 + 0.55 * n1) * (0.60 + 0.40 * n2);
+        grain = n1;
+    } else if (uKind == 7) {
+        // Dry ink: distressed edge with tiny paper gaps.
+        float n = vnoise(vUv * 48.0);
+        float edge = 0.86 + 0.10 * fbm(vUv * 9.0);
+        fall = 1.0 - smoothstep(edge - 0.12, edge, r);
+        fall *= 0.5 + 0.5 * step(0.28, vnoise(vUv * 130.0));
+        grain = n;
+    } else if (uKind == 8) {
+        // Bristle: streaky hairs along the stroke.
+        float hairs = 0.5 + 0.5 * sin(vUv.x * 70.0 + vnoise(vUv * 6.0) * 4.0);
+        float body = 1.0 - smoothstep(0.55, 1.0, r);
+        fall = body * (0.35 + 0.65 * hairs);
+        grain = hairs;
+    } else if (uKind == 9) {
+        // Flat brush: rectangular head.
+        float bx = abs(p.x);
+        float by = abs(p.y);
+        fall = (1.0 - smoothstep(0.78, 0.95, bx)) * (1.0 - smoothstep(0.70, 0.92, by));
+        fall *= 0.85 + 0.15 * vnoise(vec2(vUv.x * 60.0, vUv.y * 8.0));
+        grain = 0.9;
+    } else if (uKind == 10) {
+        // Gouache: opaque matte body with a subtle textured edge.
+        float n = fbm(vUv * 14.0);
+        float edge = 0.86 + 0.06 * n;
+        fall = 1.0 - smoothstep(edge - 0.08, edge, r);
+        fall *= 0.90 + 0.10 * vnoise(vUv * 60.0);
+        grain = 0.85;
+    } else if (uKind == 11) {
+        // Medium nozzle: balanced soft-core airbrush.
+        float soft = exp(-6.0 * r * r) * (1.0 - smoothstep(0.90, 1.0, r));
+        float core = (1.0 - smoothstep(0.35, 0.55, r)) * 0.75;
+        fall = max(soft, core);
+        grain = 0.5;
+    } else if (uKind == 12) {
+        // Hard airbrush: crisp core with a slight feather.
+        fall = 1.0 - smoothstep(0.72, 0.92, r);
+        grain = 0.5;
+    } else if (uKind == 13) {
+        // Noise spray: fine speckled mist.
+        float cell = hash21(floor(vUv * 64.0));
+        fall = (1.0 - smoothstep(0.50, 1.0, r)) * step(0.86, cell);
+        grain = cell;
+    } else if (uKind == 14) {
+        // Light pen: white-hot core with a soft aura.
+        float core = 1.0 - smoothstep(0.0, 0.30, r);
+        float aura = exp(-3.0 * r * r) * 0.5;
+        fall = clamp(core + aura, 0.0, 1.0) * (1.0 - smoothstep(0.92, 1.0, r));
+        grain = 0.5;
+    } else if (uKind == 15) {
+        // Glimmer / bokeh: scattered soft glowing circles.
+        vec2 g = floor(vUv * 5.0);
+        float h = hash21(g);
+        vec2 centre = (g + 0.5 + (vec2(hash21(g + 3.1), hash21(g + 7.7)) - 0.5) * 0.6) / 5.0;
+        float rad = 0.06 + 0.07 * hash21(g + 1.3);
+        float d = length(vUv - centre);
+        fall = (1.0 - smoothstep(rad * 0.6, rad, d)) * step(0.35, h);
+        grain = h;
+    } else if (uKind == 16) {
+        // Soft smoke / cloud: billowing low-opacity puffs.
+        float n = fbm(vUv * 4.0 + 1.7);
+        fall = smoothstep(0.25, 0.75, n) * (1.0 - smoothstep(0.55, 1.0, r));
+        grain = n;
+    } else if (uKind == 17) {
+        // Script: pointed nib.
+        float d = abs(p.x) * 1.9 + abs(p.y) * 0.9;
+        fall = 1.0 - smoothstep(0.55, 1.0, d);
+        grain = 0.95;
+    } else if (uKind == 18) {
+        // Chisel marker: 35 degree angled flat felt tip.
+        float ang = radians(35.0);
+        vec2 q = vec2(p.x * cos(ang) + p.y * sin(ang), -p.x * sin(ang) + p.y * cos(ang));
+        fall = (1.0 - smoothstep(0.55, 0.72, abs(q.x))) *
+            (1.0 - smoothstep(0.80, 0.98, abs(q.y)));
+        grain = 0.95;
+    } else {
+        // Fallback: soft round.
+        fall = 1.0 - smoothstep(0.35, 1.0, r);
+        grain = 0.5;
     }
 
     fragColor = vec4(clamp(fall, 0.0, 1.0), clamp(grain, 0.0, 1.0), 0.0, 1.0);

@@ -1,85 +1,123 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="300dp"
-    android:layout_height="wrap_content"
-    android:background="@drawable/bg_popover"
-    android:orientation="vertical"
-    android:paddingLeft="12dp"
-    android:paddingTop="14dp"
-    android:paddingRight="12dp"
-    android:paddingBottom="12dp">
+    android:layout_width="340dp"
+    android:layout_height="420dp"
+    android:background="@drawable/bg_popover_obsidian"
+    android:orientation="vertical">
 
-    <TextView
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <!-- Left column: category tabs -->
+        <ScrollView
+            android:layout_width="115dp"
+            android:layout_height="match_parent"
+            android:background="#FF141416"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/brushCategoryColumn"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="6dp" />
+        </ScrollView>
+
+        <!-- Right column: brushes of the selected category -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:paddingLeft="8dp"
+            android:paddingTop="10dp"
+            android:paddingRight="8dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.16"
+                android:paddingLeft="2dp"
+                android:text="@string/brush_library_title"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <ListView
+                android:id="@+id/brushList"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="8dp"
+                android:layout_weight="1"
+                android:divider="@null"
+                android:dividerHeight="4dp"
+                android:overScrollMode="never"
+                android:scrollbars="none" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:letterSpacing="0.16"
-        android:paddingLeft="4dp"
-        android:text="@string/brush_library_title"
-        android:textColor="@color/text_primary"
-        android:textSize="12sp"
-        android:textStyle="bold" />
+        android:orientation="vertical"
+        android:paddingLeft="12dp"
+        android:paddingTop="4dp"
+        android:paddingRight="12dp"
+        android:paddingBottom="10dp">
 
-    <ListView
-        android:id="@+id/brushList"
-        android:layout_width="match_parent"
-        android:layout_height="264dp"
-        android:layout_marginTop="8dp"
-        android:divider="@null"
-        android:dividerHeight="4dp"
-        android:overScrollMode="never"
-        android:scrollbars="none" />
+        <TextView
+            android:id="@+id/streamlineLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:letterSpacing="0.08"
+            android:text="@string/brush_streamline"
+            android:textColor="@color/text_dim"
+            android:textSize="10sp" />
 
-    <TextView
-        android:id="@+id/streamlineLabel"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:letterSpacing="0.08"
-        android:text="@string/brush_streamline"
-        android:textColor="@color/text_dim"
-        android:textSize="10sp" />
+        <SeekBar
+            android:id="@+id/streamlineSeek"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="100" />
 
-    <SeekBar
-        android:id="@+id/streamlineSeek"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:max="100" />
+        <TextView
+            android:id="@+id/spacingLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:letterSpacing="0.08"
+            android:text="@string/brush_spacing"
+            android:textColor="@color/text_dim"
+            android:textSize="10sp" />
 
-    <TextView
-        android:id="@+id/spacingLabel"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:letterSpacing="0.08"
-        android:text="@string/brush_spacing"
-        android:textColor="@color/text_dim"
-        android:textSize="10sp" />
+        <SeekBar
+            android:id="@+id/spacingSeek"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="49" />
 
-    <SeekBar
-        android:id="@+id/spacingSeek"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:max="49" />
+        <TextView
+            android:id="@+id/taperLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:letterSpacing="0.08"
+            android:text="@string/brush_taper"
+            android:textColor="@color/text_dim"
+            android:textSize="10sp" />
 
-    <TextView
-        android:id="@+id/taperLabel"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:letterSpacing="0.08"
-        android:text="@string/brush_taper"
-        android:textColor="@color/text_dim"
-        android:textSize="10sp" />
+        <SeekBar
+            android:id="@+id/taperSeek"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="100" />
 
-    <SeekBar
-        android:id="@+id/taperSeek"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:max="100" />
-
-    <TextView
-        android:id="@+id/resetBrushButton"
-        style="@style/TopButton"
-        android:layout_width="match_parent"
-        android:layout_marginTop="4dp"
-        android:text="@string/brush_reset" />
-
+        <TextView
+            android:id="@+id/resetBrushButton"
+            style="@style/TopButton"
+            android:layout_width="match_parent"
+            android:layout_marginTop="2dp"
+            android:text="@string/brush_reset" />
+    </LinearLayout>
 </LinearLayout>

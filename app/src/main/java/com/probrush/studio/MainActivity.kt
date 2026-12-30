@@ -801,6 +801,49 @@ class MainActivity : ComponentActivity() {
         list.adapter = adapter
         brushAdapter = adapter
 
+        // Procreate split-column: category tabs on the left, brushes on the right.
+        val column = content.findViewById<LinearLayout>(R.id.brushCategoryColumn)
+        val density0 = resources.displayMetrics.density
+        val categoryIcons = intArrayOf(
+            R.drawable.ic_cat_sketch,
+            R.drawable.ic_cat_ink,
+            R.drawable.ic_cat_paint,
+            R.drawable.ic_cat_calligraphy,
+            R.drawable.ic_cat_airbrush,
+            R.drawable.ic_cat_fx
+        )
+        val categories = BrushPresets.CATEGORIES
+        val tabs = ArrayList<TextView>()
+        var selectedCategory = activePreset.category
+        for (i in categories.indices) {
+            val tab = TextView(this)
+            tab.text = categories[i]
+            tab.textSize = 11f
+            tab.gravity = android.view.Gravity.CENTER_VERTICAL
+            tab.setCompoundDrawablesWithIntrinsicBounds(categoryIcons[i], 0, 0, 0)
+            tab.compoundDrawablePadding = (6f * density0).toInt()
+            tab.setPadding(
+                (8f * density0).toInt(), (10f * density0).toInt(),
+                (4f * density0).toInt(), (10f * density0).toInt()
+            )
+            tab.setBackgroundResource(R.drawable.bg_category_tab)
+            tab.setTextColor(Color.parseColor("#FFECECF0"))
+            tab.setCompoundDrawableTintList(
+                android.content.res.ColorStateList.valueOf(Color.parseColor("#FFECECF0"))
+            )
+            tab.isSelected = categories[i] == selectedCategory
+            tab.setOnClickListener { view ->
+                selectedCategory = categories[i]
+                for (t in tabs) t.isSelected = false
+                view.isSelected = true
+                adapter.setCategory(selectedCategory)
+                list.setSelection(0)
+            }
+            tabs.add(tab)
+            column.addView(tab)
+        }
+        adapter.setCategory(selectedCategory)
+
         fun syncSliders() {
             val brush = canvasView.brush
             streamlineSeek.progress = (brush.streamline * 100f).roundToInt().coerceIn(0, 100)
@@ -858,8 +901,9 @@ class MainActivity : ComponentActivity() {
         }
 
         val density = resources.displayMetrics.density
-        val popupWidth = (300f * density).toInt()
-        val popup = PopupWindow(content, popupWidth, ViewGroup.LayoutParams.WRAP_CONTENT, true)
+        val popupWidth = (340f * density).toInt()
+        val popupHeight = (420f * density).toInt()
+        val popup = PopupWindow(content, popupWidth, popupHeight, true)
         popup.isOutsideTouchable = true
         popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         popup.elevation = 14f * density

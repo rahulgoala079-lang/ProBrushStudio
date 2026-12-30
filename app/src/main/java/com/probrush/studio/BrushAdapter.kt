@@ -8,13 +8,19 @@ import android.widget.BaseAdapter
 import android.widget.TextView
 
 /**
- * Adapter for the Brush Library popover: one row per [BrushPreset] with a live
- * rendered curved stroke preview, the brush name and its category tag.
+ * Adapter for the Brush Library popover: one row per [BrushPreset] of the selected
+ * category, with a live rendered curved stroke preview and the brush name.
  */
 class BrushAdapter(private val context: Context) : BaseAdapter() {
 
-    private var items: List<BrushPreset> = BrushPresets.ALL
-    private var activeId: String = items[0].id
+    private var items: List<BrushPreset> = BrushPresets.byCategory(BrushPresets.SKETCHING)
+    private var activeId: String = BrushPresets.DEFAULT.id
+
+    /** Filters the list to one of the six Procreate categories. */
+    fun setCategory(category: String) {
+        items = BrushPresets.byCategory(category)
+        notifyDataSetChanged()
+    }
     private val inflater = LayoutInflater.from(context)
 
     var onPresetClick: ((BrushPreset) -> Unit)? = null
