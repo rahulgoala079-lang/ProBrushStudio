@@ -38,6 +38,8 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `BrushAdapter.kt`, `BrushStrokePreview.kt` | Brush Library list rows with a live rendered curved-stroke thumbnail |
 | `EyedropperOverlayView.kt` | Dual-ring eyedropper loupe (84dp, ring split sampled / previous colour, magnified centre) |
 | `ExportManager.kt` | PNG export through MediaStore (scoped storage) + share sheet |
+| `QuickShapeDetector.kt` | Recognises a held stroke as line / circle / ellipse / rectangle / triangle |
+| `SymmetryManager.kt` | Symmetry mode, mirror transforms and the guide-line geometry |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
 | `ProSlider.kt` | Vertical Procreate slider (tapered thumb) for size and opacity |
@@ -96,6 +98,30 @@ true alpha) and Reset Canvas View. Exports are 2048x2048 lossless PNGs saved to
 `Pictures/ProBrushStudio/` through `MediaStore.Images.Media` on Android 10+ (no
 storage permission), with an optional share sheet; older versions fall back to the
 public Pictures folder and then to the app's own Pictures directory.
+
+## QuickShape
+
+Hold the finger still for **400 ms** at the end of a brush or eraser stroke: the stroke
+is recognised by `QuickShapeDetector` (straightness for a **line**, corner detection on
+a resampled closed loop for **rectangle / triangle**, aspect ratio for **circle /
+ellipse**), a haptic ticks and a pill shows *Line Created / Circle Created / Ellipse
+Created / Rectangle Created / Triangle Created*.
+
+The raw stroke is wiped by restoring the pre-stroke undo snapshot
+(`UndoManager.restoreTopPixels`, the entry stays on the stack so undo still works) and
+the snapped outline is redrawn through the same brush engine (texture, size, taper,
+colour, pressure). A snapped **line** stays live while the finger is down: dragging
+moves its endpoint, and a second finger snaps the angle to 15 degree steps.
+
+## Symmetry
+
+The Canvas Actions popover holds the symmetry selector: **Off, Vertical Mirror,
+Horizontal Mirror, Quadrant (4-way), Radial / Kaleidoscope (8-way around the canvas
+centre)**. When a mode is active the renderer expands every dab into 2 / 4 / 8
+instances (mirrored or rotated about the canvas centre) before the single instanced
+draw call, so all copies render together. The guide lines are a screen-space overlay
+(`#8038BDF8`, drawn with a tiny line shader over the viewport) — they never touch the
+layer FBOs or the exported PNG.
 
 ## UI (Procreate-style)
 
