@@ -989,13 +989,13 @@ class MainActivity : ComponentActivity() {
     /** Requests the highest available display refresh rate (90 / 120 Hz) on Android 11+. */
     private fun requestHighestRefreshRate() {
         try {
-            val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val currentDisplay: android.view.Display? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 display
             } else {
                 @Suppress("DEPRECATION")
                 windowManager.defaultDisplay
             }
-            val modes = display.supportedModes
+            val modes = currentDisplay?.supportedModes ?: return
             val best = modes.maxByOrNull { it.refreshRate } ?: return
             val lp = window.attributes
             lp.preferredDisplayModeId = best.modeId
