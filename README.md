@@ -66,6 +66,7 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `CustomBrushCreator.kt` | PNG stamp brush creator, saves under Imported / Custom |
 | `PsdExporter.kt` | Pure Kotlin layered .PSD writer (RLE, blend keys, composite) |
 | `QuickMenuView.kt` | Radial 6-slice QuickMenu (tap / flick / long-press reassign) |
+| `PressureCurveView.kt` | 180x120dp pressure / velocity response curve (3 handles, 256 LUT) |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
 | `ProSlider.kt` | Vertical Procreate slider (tapered thumb) for size and opacity |
@@ -191,6 +192,22 @@ Share dialog at the end.
   pinch-scales / rotates with two; ✓ rasterises it onto the layer, ✕ removes it.
 - **First launch** — when the gallery is empty, "Artwork 1" (2048×2048, white) is
   created automatically so the app never opens to a blank gallery.
+
+## Step 16: pressure curve, colour harmony & palettes, snapping, full-screen
+
+- **Dynamics tab** in the Brush Library: a 180x120dp response-curve graph with three
+  draggable handles, baked into a 256-entry LUT that `StrokeInterpolator` applies to
+  stylus pressure (or the finger velocity fallback).
+- **Colour popover tabs** — Disc / Classic / Harmony / Palettes. Harmony draws live
+  linked reticle dots on the hue ring for Complementary, Split Complementary,
+  Analogous, Triadic and Tetradic; Palettes stores named swatch palettes (Default,
+  Skin Tones, Neon Cyberpunk, Pastel, `+ New Palette`) in SharedPreferences JSON.
+- **Magnetic snapping** in Transform mode: the selection snaps to the canvas centre
+  lines (golden `#FFD60A` guide) and rotations snap to 0 / 45 / 90 / 180 degrees, with a
+  CLOCK_TICK haptic.
+- **Four-finger tap** toggles distraction-free full-screen mode: the toolbar and
+  sidebars slide away, a pill reads "Full Screen — 4-Finger Tap to Exit" and a small
+  translucent restore button stays in the corner.
 
 ## Step 15: QuickMenu, Page Assist, preferences, icon
 
