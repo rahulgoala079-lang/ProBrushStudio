@@ -362,6 +362,17 @@ Ember, Lightning / Crackle, Starfield / Galaxy, Bubbles) — 30 new presets, 61 
 Their 256x256 tip and grain textures are generated lazily on the GL thread when a brush
 is first picked, so the library opens instantly.
 
+## Four more specialty categories
+
+The sidebar now also lists **Industrial & Tech** (Concrete Block, Brushed Metal, Hexagon
+Tech Grid, Blueprint Line, Rusted Iron, Carbon Fiber), **Vintage & Woodcut** (Linocut
+Print, Woodblock Grain, Letterpress Ink, Engraving Hatch, Distressed Roller),
+**Abstract & FX** (Prism Ribbon, Glitch Blocks, Ink Bloom, Crystal Shards, Stitch /
+Chain) and **Portrait, Hair & Fur** (Skin Pores, Fine Hair Strands, Fluffy Fur, Feather
+Plume, Dragon / Fish Scales) — 21 more presets, 82 brushes in total. Their 256x256
+procedural tip and grain textures are generated lazily on the GL thread when first
+selected.
+
 ## Animated camera track
 
 **Camera Track** in the Animation Settings popover turns on a 16:9 CAM viewfinder
