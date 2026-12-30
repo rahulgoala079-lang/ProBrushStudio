@@ -264,6 +264,19 @@ brush fragment shader is dual-texture: `uBrushTex` carries the stamp alpha and
 `uGrainTex` the tiled paper grain, so a light press shows grain while a hard press
 fills in smoothly.
 
+## QuickLine & QuickCurve
+
+Hold the finger still for 350 ms at the end of a stroke and the raw stroke is replaced
+by a snapped shape (the renderer restores the pre-stroke layer snapshot, so there is no
+ghosting): a **Line** for straight strokes, a **quadratic Bezier Arc** when the stroke
+bends consistently to one side (control point fitted so the curve passes through the
+bulge, verified with an RMS fit), or a Circle / Ellipse / Rectangle / Triangle when the
+stroke closes. A CLOCK_TICK haptic and a top pill announce the result.
+
+While the finger is still down the endpoint follows it live (the arc re-samples through
+its control point); touching a second finger locks the line angle to 15 degree steps.
+Lifting the finger bakes the shape into the active layer and pushes it to Undo.
+
 ## Step 16: pressure curve, colour harmony & palettes, snapping, full-screen
 
 - **Dynamics tab** in the Brush Library: a 180x120dp response-curve graph with three
