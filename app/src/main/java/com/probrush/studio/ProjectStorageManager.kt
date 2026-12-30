@@ -8,6 +8,29 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 
+/** In-process signal so the gallery can refresh a card once a background save lands. */
+object ProjectEvents {
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
+    fun addListener(listener: () -> Unit) {
+        listeners.add(listener)
+    }
+
+    fun removeListener(listener: () -> Unit) {
+        listeners.remove(listener)
+    }
+
+    fun notifySaved() {
+        for (l in listeners) {
+            try {
+                l()
+            } catch (e: Exception) {
+                // ignore
+            }
+        }
+    }
+}
+
 /**
  * Project storage: every artwork lives in `filesDir/projects/<projectId>/` with a
  * `project.json` (canvas size, background, active layer, layer metadata) and lossless
@@ -59,6 +82,17 @@ class ProjectStorageManager(private val context: Context) {
             put("modified", System.currentTimeMillis())
         }
         writeJson(id, json)
+        // Initial white thumbnail so a brand new card never shows as blank/black.
+        try {
+            val thumb = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
+            thumb.eraseColor(Color.WHITE)
+            FileOutputStream(thumbFile(id)).use { out ->
+                thumb.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+            thumb.recycle()
+        } catch (e: Exception) {
+            // ignore
+        }
         return id
     }
 

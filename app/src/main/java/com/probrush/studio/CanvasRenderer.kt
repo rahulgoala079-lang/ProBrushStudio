@@ -74,6 +74,7 @@ class CanvasRenderer(
         private const val CHECKER_CELLS = 32f
         private const val REF_SIZE = 256
         private const val TL_SIZE = 720
+        private const val GAL_SIZE = 512
 
         /** Soft drop-shadow margin around the canvas, in canvas pixels. */
         private const val SHADOW_MARGIN = 60f
@@ -687,6 +688,9 @@ void main() {
 
     private var tlFbo = 0
     private var tlTex = 0
+    private var galFbo = 0
+    private var galTex = 0
+    private var galScratch: ByteBuffer? = null
     private var tlScratch: ByteBuffer? = null
 
     /** Called on the GL thread with a 720x720 keyframe for the time-lapse. */
@@ -844,6 +848,7 @@ void main() {
         createReferenceTarget()
         createLiquifyTargets()
         createTimeLapseTarget()
+        createGalleryThumbTarget()
 
         layers.initialize()
         undoManager = UndoManager(layers, canvasW, canvasH)
@@ -1257,7 +1262,7 @@ void main() {
         lineVbo = 0
         polyVbo = 0
 
-        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex[0], carryTex[1], selMaskTex, selTex, adjSourceTex, blurTexA, blurTexB, refTex, liqTex[0], liqTex[1], tlTex)
+        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex[0], carryTex[1], selMaskTex, selTex, adjSourceTex, blurTexA, blurTexB, refTex, liqTex[0], liqTex[1], tlTex, galTex)
         for (t in textures) {
             if (t != 0) GLES30.glDeleteTextures(1, intArrayOf(t), 0)
         }
@@ -1273,7 +1278,7 @@ void main() {
         carryIndex = 0
         compositeTex = 0
 
-        val fbos = intArrayOf(compFboA, compFboB, thumbFbo, carryFbo[0], carryFbo[1], selMaskFbo, selFbo, adjSourceFbo, blurFboA, blurFboB, refFbo, liqFbo[0], liqFbo[1], tlFbo)
+        val fbos = intArrayOf(compFboA, compFboB, thumbFbo, carryFbo[0], carryFbo[1], selMaskFbo, selFbo, adjSourceFbo, blurFboA, blurFboB, refFbo, liqFbo[0], liqFbo[1], tlFbo, galFbo)
         for (f in fbos) {
             if (f != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(f), 0)
         }
@@ -1300,6 +1305,8 @@ void main() {
         liqTex[1] = 0
         tlFbo = 0
         tlTex = 0
+        galFbo = 0
+        galTex = 0
         liqActive = false
         adjActive = false
         if (selStencilRb != 0) {
@@ -2918,13 +2925,14 @@ void main() {
         GLES30.glReadPixels(0, 0, canvasW, canvasH, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         val pixels = IntArray(n)
+        buf.rewind()
+        buf.asIntBuffer().get(pixels)   // bulk copy: RGBA bytes -> ints (ABGR in memory order)
         for (i in 0 until n) {
-            val o = i * 4
-            val r = buf.get(o).toInt() and 0xFF
-            val g = buf.get(o + 1).toInt() and 0xFF
-            val b = buf.get(o + 2).toInt() and 0xFF
-            val a = buf.get(o + 3).toInt() and 0xFF
-            pixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+            val c = pixels[i]
+            // swap the R and B bytes so the int is ARGB for Bitmap.setPixels
+            pixels[i] = (c and 0xFF00FF00.toInt()) or
+                ((c and 0x00FF0000) ushr 16) or
+                ((c and 0x000000FF) shl 16)
         }
         val bitmap = Bitmap.createBitmap(canvasW, canvasH, Bitmap.Config.ARGB_8888)
         bitmap.setPixels(pixels, 0, canvasW, 0, 0, canvasW, canvasH)
@@ -2959,14 +2967,42 @@ void main() {
         onProjectCaptured?.invoke(list, thumb, activeIndex)
     }
 
-    /** Small thumbnail of the current composite (for the gallery card). */
+    /** 512x512 target for the gallery card thumbnail. */
+    private fun createGalleryThumbTarget() {
+        val ids = IntArray(1)
+        GLES30.glGenTextures(1, ids, 0)
+        galTex = ids[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, galTex)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, GAL_SIZE, GAL_SIZE, 0,
+            GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null
+        )
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+
+        GLES30.glGenFramebuffers(1, ids, 0)
+        galFbo = ids[0]
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, galFbo)
+        GLES30.glFramebufferTexture2D(
+            GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+            GLES30.GL_TEXTURE_2D, galTex, 0
+        )
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        galScratch = ByteBuffer.allocateDirect(GAL_SIZE * GAL_SIZE * 4).order(ByteOrder.nativeOrder())
+    }
+
+    /** 512x512 thumbnail of the current composite (fast: one small pass + readback). */
     private fun readCompositeThumbnail(): Bitmap {
-        if (refFbo == 0 || compositeTex == 0) {
+        val scratch = galScratch
+        if (galFbo == 0 || compositeTex == 0 || quadProgram == 0 || scratch == null) {
             return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         }
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, refFbo)
-        GLES30.glViewport(0, 0, REF_SIZE, REF_SIZE)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, galFbo)
+        GLES30.glViewport(0, 0, GAL_SIZE, GAL_SIZE)
         GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
         GLES30.glUseProgram(quadProgram)
         GLES30.glUniformMatrix4fv(uQuadMatrix, 1, false, unitToNdc, 0)
         GLES30.glUniform2f(uQuadSize, 1f, 1f)
@@ -2974,26 +3010,26 @@ void main() {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, compositeTex)
         GLES30.glUniform1i(uQuadSampler, 0)
         drawUnitQuad()
-        val scratch = refScratch ?: ByteBuffer.allocateDirect(REF_SIZE * REF_SIZE * 4)
-            .order(ByteOrder.nativeOrder())
         scratch.clear()
-        GLES30.glReadPixels(0, 0, REF_SIZE, REF_SIZE, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, scratch)
+        GLES30.glReadPixels(0, 0, GAL_SIZE, GAL_SIZE, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, scratch)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        val pixels = IntArray(REF_SIZE * REF_SIZE)
-        for (i in pixels.indices) {
-            val o = i * 4
-            val r = scratch.get(o).toInt() and 0xFF
-            val g = scratch.get(o + 1).toInt() and 0xFF
-            val b = scratch.get(o + 2).toInt() and 0xFF
-            val a = scratch.get(o + 3).toInt() and 0xFF
-            pixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+
+        val n = GAL_SIZE * GAL_SIZE
+        val pixels = IntArray(n)
+        scratch.rewind()
+        scratch.asIntBuffer().get(pixels)
+        for (i in 0 until n) {
+            val c = pixels[i]
+            pixels[i] = (c and 0xFF00FF00.toInt()) or
+                ((c and 0x00FF0000) ushr 16) or
+                ((c and 0x000000FF) shl 16)
         }
-        val bmp = Bitmap.createBitmap(REF_SIZE, REF_SIZE, Bitmap.Config.ARGB_8888)
-        bmp.setPixels(pixels, 0, REF_SIZE, 0, 0, REF_SIZE, REF_SIZE)
+        val bmp = Bitmap.createBitmap(GAL_SIZE, GAL_SIZE, Bitmap.Config.ARGB_8888)
+        bmp.setPixels(pixels, 0, GAL_SIZE, 0, 0, GAL_SIZE, GAL_SIZE)
         return bmp
     }
 
-    /** Rebuilds the layer stack from a saved project and uploads every layer PNG. */
+    /** Rebuilds the layer stack from a saved project and uploads every layer PNG. */    /** Rebuilds the layer stack from a saved project and uploads every layer PNG. */
     fun restoreProject(data: List<LayerRestoreData>, background: Int, activeIndex: Int) {
         layers.release()
         layers.initialize()

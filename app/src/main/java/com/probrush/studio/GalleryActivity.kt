@@ -24,6 +24,7 @@ import android.widget.PopupWindow
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -61,11 +62,26 @@ class GalleryActivity : ComponentActivity() {
         }
 
         findViewById<TextView>(R.id.galleryAddButton).setOnClickListener { showNewCanvasMenu() }
+
+        // Gallery is the single root: Back exits the app straight away.
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                finishAffinity()
+            }
+        })
     }
+
+    private val saveListener: () -> Unit = { runOnUiThread { reload() } }
 
     override fun onResume() {
         super.onResume()
+        ProjectEvents.addListener(saveListener)
         reload()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        ProjectEvents.removeListener(saveListener)
     }
 
     private fun reload() {
@@ -269,6 +285,7 @@ class GalleryActivity : ComponentActivity() {
 
         fun submit(list: List<ProjectStorageManager.ProjectInfo>) {
             items = list
+            thumbs.clear()          // thumbnails may have just been re-saved
             notifyDataSetChanged()
         }
 

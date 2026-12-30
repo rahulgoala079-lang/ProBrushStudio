@@ -98,6 +98,8 @@ class MainActivity : ComponentActivity() {
     private var canvasHeight = 2048
     private var projectName: String = "Untitled"
     private lateinit var galleryButton: ImageView
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var returningToGallery = false
     private var tlDialog: AlertDialog? = null
     private var tlPlaying = false
     private var tlIndex = 0
@@ -181,10 +183,8 @@ class MainActivity : ComponentActivity() {
     private val backCallback = object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
             if (handleBackPanel()) return
-            // All panels closed: save the artwork and go back to the gallery.
-            saveProject()
-            startActivity(Intent(this@MainActivity, GalleryActivity::class.java))
-            finish()
+            // All panels closed: save the artwork and finish() back to the root gallery.
+            returnToGallery()
         }
     }
 
@@ -274,17 +274,19 @@ class MainActivity : ComponentActivity() {
             val name = projectName
             val w = canvasWidth
             val h = canvasHeight
+            // Heavy PNG compression happens off the UI thread; the gallery is told
+            // when the files are actually on disk.
             Thread {
                 projectStorage.writeProject(
                     projectId, name, w, h, Color.WHITE, activeIndex, layers, thumb
                 )
+                ProjectEvents.notifySaved()
             }.start()
+            if (returningToGallery) finishWithTransition()
         }
         galleryButton.setOnClickListener { view ->
             tick(view)
-            saveProject()
-            startActivity(Intent(this, GalleryActivity::class.java))
-            finish()
+            returnToGallery()
         }
         loadProjectIfExists()
 
@@ -328,7 +330,7 @@ class MainActivity : ComponentActivity() {
         colorPopup?.dismiss()
         brushPopup?.dismiss()
         adjustmentsPopup?.dismiss()
-        saveProject()
+        if (!returningToGallery) saveProject()
         canvasView.onPause()
     }
 
@@ -879,6 +881,25 @@ class MainActivity : ComponentActivity() {
     /** Reads every layer back from the GPU and writes PNGs + project.json off the UI thread. */
     private fun saveProject() {
         canvasView.requestProjectCapture()
+    }
+
+    /**
+     * Gallery button / Back: capture on the GL thread, finish immediately (the root
+     * GalleryActivity is already underneath), and let the PNG compression finish in
+     * the background. Never starts a second GalleryActivity.
+     */
+    private fun returnToGallery() {
+        if (returningToGallery) return
+        returningToGallery = true
+        canvasView.requestProjectCapture()
+        mainHandler.postDelayed({ finishWithTransition() }, 600L)
+    }
+
+    private fun finishWithTransition() {
+        if (isFinishing) return
+        mainHandler.removeCallbacksAndMessages(null)
+        finish()
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
     }
 
     private fun loadProjectIfExists() {
