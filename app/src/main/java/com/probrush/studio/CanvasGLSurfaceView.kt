@@ -1148,6 +1148,12 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         queueEvent { renderer.setMaskEditLayer(layerId) }
     }
 
+    /** Animated camera track state pushed to the renderer for live playback/export. */
+    fun setCameraTrack(active: Boolean, zoom: Float, panX: Float, panY: Float, rotDeg: Float) {
+        queueEvent { renderer.setCameraTrack(active, zoom, panX, panY, rotDeg) }
+        requestRender()
+    }
+
     /** Manga Studio: creates the Manga layer above the active one. */
     fun mangaBegin() {
         queueEvent { renderer.mangaBegin() }

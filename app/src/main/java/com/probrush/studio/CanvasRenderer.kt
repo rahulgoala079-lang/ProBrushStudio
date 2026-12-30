@@ -1019,6 +1019,36 @@ void main() {
 
     /** True while lifted pixels float above the layer (transform in progress). */
     private var selFloating = false
+
+    // ---- animated camera track (zoom / pan / rotation + impact shake) -----------
+    private var camTrackActive = false
+    private var camTrackZoom = 1f
+    private var camTrackPanX = 0f
+    private var camTrackPanY = 0f
+    private var camTrackRot = 0f
+    private val camTrackMatrix = FloatArray(16)
+    private val camTrackMvp = FloatArray(16)
+    private val camTrackScale = FloatArray(16)
+
+    /** Applies the interpolated camera track state (called from the animation loop). */
+    fun setCameraTrack(active: Boolean, zoom: Float, panX: Float, panY: Float, rotDeg: Float) {
+        camTrackActive = active
+        camTrackZoom = zoom.coerceIn(0.2f, 8f)
+        camTrackPanX = panX
+        camTrackPanY = panY
+        camTrackRot = rotDeg
+    }
+
+    /** Builds the 2D camera transform around the canvas centre. */
+    private fun buildCameraTrackMatrix() {
+        val cx = canvasW * 0.5f
+        val cy = canvasH * 0.5f
+        Matrix.setIdentityM(camTrackMatrix, 0)
+        Matrix.translateM(camTrackMatrix, 0, cx + camTrackPanX, cy + camTrackPanY, 0f)
+        Matrix.rotateM(camTrackMatrix, 0, camTrackRot, 0f, 0f, 1f)
+        Matrix.scaleM(camTrackMatrix, 0, camTrackZoom, camTrackZoom, 1f)
+        Matrix.translateM(camTrackMatrix, 0, -cx, -cy, 0f)
+    }
     private val meshWarp = MeshWarpRenderer()
     private var selWarpMode = 0
     private val selMeshPoints = FloatArray(32)
@@ -4349,7 +4379,17 @@ void main() {
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         GLES30.glUseProgram(quadProgram)
-        GLES30.glUniformMatrix4fv(uQuadMatrix, 1, false, unitToNdc, 0)
+        if (camTrackActive) {
+            // uv (0..1) -> canvas pixels -> camera track -> NDC, baked into the export.
+            buildCameraTrackMatrix()
+            Matrix.setIdentityM(camTrackScale, 0)
+            Matrix.scaleM(camTrackScale, 0, canvasW.toFloat(), canvasH.toFloat(), 1f)
+            Matrix.multiplyMM(camTrackMvp, 0, camTrackMatrix, 0, camTrackScale, 0)
+            Matrix.multiplyMM(camTrackMvp, 0, canvasOrtho, 0, camTrackMvp, 0)
+            GLES30.glUniformMatrix4fv(uQuadMatrix, 1, false, camTrackMvp, 0)
+        } else {
+            GLES30.glUniformMatrix4fv(uQuadMatrix, 1, false, unitToNdc, 0)
+        }
         GLES30.glUniform2f(uQuadSize, 1f, 1f)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glUniform1i(uQuadSampler, 0)
@@ -4501,6 +4541,10 @@ void main() {
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
 
         camera.buildViewMatrix(viewMatrix)
+        if (camTrackActive) {
+            buildCameraTrackMatrix()
+            Matrix.multiplyMM(viewMatrix, 0, viewMatrix, 0, camTrackMatrix, 0)
+        }
 
         // Soft drop shadow around the canvas, so the artwork floats above the workspace.
         if (shadowProgram != 0) {

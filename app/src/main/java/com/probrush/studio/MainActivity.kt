@@ -128,6 +128,7 @@ class MainActivity : ComponentActivity() {
     private val animation = AnimationManager()
     private val keyframes = KeyframeAnimator()
     private val animationAudio by lazy { AnimationAudioManager(this) }
+    private val cameraTrack = CameraTrackManager()
 
     private val audioPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -435,6 +436,7 @@ class MainActivity : ComponentActivity() {
         transformModeDistort = findViewById(R.id.transformModeDistort)
         transformModeWarp = findViewById(R.id.transformModeWarp)
         wireCurvesAndFilters()
+        wireCameraTrack()
         wireMangaStudio()
         findViewById<ImageView>(R.id.rotateButton).setOnClickListener {
             tick(it)
@@ -1848,6 +1850,7 @@ class MainActivity : ComponentActivity() {
             val frame = frames[animPlayIndex]
             canvasView.setActiveLayer(frame.id)
             applyKeyframeForFrame(frame.id, animPlayIndex)
+            applyCameraTrackAt(animPlayIndex)
             val hold = animation.holdFor(frame.id)
             animHandler.postDelayed(this, (1000L / animation.fps.coerceIn(1, 30)) * hold)
 
@@ -1962,6 +1965,19 @@ class MainActivity : ComponentActivity() {
             audioPicker.launch("audio/*")
         }
 
+        val cameraToggle = content.findViewById<TextView>(R.id.animCameraTrackToggle)
+        cameraToggle.text = (if (cameraTrack.enabled) "\u2713  " else "    ") +
+            getString(R.string.anim_camera_track)
+        cameraToggle.isSelected = cameraTrack.enabled
+        cameraToggle.setOnClickListener {
+            cameraTrack.enabled = !cameraTrack.enabled
+            cameraToggle.text = (if (cameraTrack.enabled) "\u2713  " else "    ") +
+                getString(R.string.anim_camera_track)
+            cameraToggle.isSelected = cameraTrack.enabled
+            updateCameraTrackUi()
+            applyCameraTrackAt(animPlayIndex)
+        }
+
         val keyframeToggle = content.findViewById<TextView>(R.id.animKeyframeToggle)
         keyframeToggle.text = (if (animation.keyframeMode) "\u2713  " else "    ") +
             getString(R.string.anim_keyframe_mode)
@@ -2068,6 +2084,8 @@ class MainActivity : ComponentActivity() {
         }
         val hold = holds[index].coerceIn(1, 24)
         val size = if (animExportGif) GIF_EXPORT_SIZE else AnimationExporter.SIZE
+        // Bake the animated camera track (zoom / pan / rotation / shake) into the frame.
+        applyCameraTrackAt(index)
         canvasView.renderFrameForExport(ids[index], size) { bitmap ->
             Thread {
                 for (h in 0 until hold) {
@@ -2339,6 +2357,44 @@ class MainActivity : ComponentActivity() {
         popup.setOnDismissListener { pbrMaterialPopup = null }
         popup.showAsDropDown(findViewById(R.id.pbrMaterialButton), 0, (4f * density).toInt())
         pbrMaterialPopup = popup
+    }
+
+    // =====================================================================
+    // Animated camera track (zoom / pan / rotation keyframes + impact shake)
+    // =====================================================================
+
+    private fun wireCameraTrack() {
+        findViewById<TextView>(R.id.camKeyButton).setOnClickListener { v ->
+            tick(v)
+            val cam = canvasView.camera
+            val panX = (cam.canvasWidth * 0.5f - cam.centerX)
+            val panY = (cam.canvasHeight * 0.5f - cam.centerY)
+            cameraTrack.setKeyframe(animPlayIndex, cam.zoom, panX, panY, cam.rotation)
+            Toast.makeText(this, "Camera keyframe @ " + (animPlayIndex + 1), Toast.LENGTH_SHORT).show()
+            applyCameraTrackAt(animPlayIndex)
+        }
+        findViewById<TextView>(R.id.camShakeButton).setOnClickListener { v ->
+            tick(v)
+            cameraTrack.addShake(animPlayIndex, 1f)
+            applyCameraTrackAt(animPlayIndex)
+        }
+        updateCameraTrackUi()
+    }
+
+    private fun updateCameraTrackUi() {
+        val on = cameraTrack.enabled
+        findViewById<View>(R.id.cameraBar).visibility = if (on) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.cameraFrameOverlay).visibility = if (on) View.VISIBLE else View.GONE
+    }
+
+    /** Samples the camera track at [frame] and pushes it to the renderer. */
+    private fun applyCameraTrackAt(frame: Int) {
+        if (!cameraTrack.enabled) {
+            canvasView.setCameraTrack(false, 1f, 0f, 0f, 0f)
+            return
+        }
+        val s = cameraTrack.sample(frame)
+        canvasView.setCameraTrack(true, s[0], s[1], s[2], s[3])
     }
 
     // =====================================================================

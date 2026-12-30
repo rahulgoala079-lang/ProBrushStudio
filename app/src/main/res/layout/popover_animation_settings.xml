@@ -72,6 +72,11 @@
         android:text="@string/anim_keyframe_mode" />
 
     <TextView
+        android:id="@+id/animCameraTrackToggle"
+        style="@style/AnimRowPill"
+        android:text="@string/anim_camera_track" />
+
+    <TextView
         android:id="@+id/animExportGifButton"
         style="@style/AnimRowPill"
         android:text="@string/anim_export_gif" />

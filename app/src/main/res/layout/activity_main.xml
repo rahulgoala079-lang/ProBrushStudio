@@ -1102,6 +1102,37 @@
             android:text="@string/transform_cancel" />
     </LinearLayout>
 
+    <!-- Camera Track viewfinder overlay -->
+    <com.probrush.studio.CameraFrameOverlay
+        android:id="@+id/cameraFrameOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
+    <!-- Camera Track bar -->
+    <LinearLayout
+        android:id="@+id/cameraBar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="76dp"
+        android:background="@drawable/bg_bar_capsule"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="5dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/camKeyButton"
+            style="@style/BottomPill"
+            android:text="@string/anim_camera_key" />
+
+        <TextView
+            android:id="@+id/camShakeButton"
+            style="@style/BottomPill"
+            android:text="@string/anim_camera_shake" />
+    </LinearLayout>
+
     <!-- Manga Studio interactive overlay -->
     <com.probrush.studio.MangaToolOverlay
         android:id="@+id/mangaOverlay"
