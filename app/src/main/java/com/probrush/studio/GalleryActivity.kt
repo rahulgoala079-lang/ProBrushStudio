@@ -36,6 +36,7 @@ class GalleryActivity : ComponentActivity() {
     private lateinit var grid: GridView
     private lateinit var emptyView: TextView
     private val exportManager by lazy { ExportManager(this) }
+    private var selectMode = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,6 +48,12 @@ class GalleryActivity : ComponentActivity() {
         adapter = GalleryAdapter(this, storage)
         adapter.onOpen = { info -> openProject(info) }
         adapter.onMore = { info, _ -> showProjectMenu(info) }
+        adapter.onToggleSelect = { info ->
+            if (adapter.selected.contains(info.id)) adapter.selected.remove(info.id)
+            else adapter.selected.add(info.id)
+            adapter.notifyDataSetChanged()
+            updateSelectionBar()
+        }
         grid.adapter = adapter
         grid.setOnItemClickListener { _, _, position, _ ->
             adapter.getItem(position)?.let { openProject(it) }
@@ -54,6 +61,16 @@ class GalleryActivity : ComponentActivity() {
         grid.setOnItemLongClickListener { _, _, position, _ ->
             adapter.getItem(position)?.let { showProjectMenu(it) }
             true
+        }
+
+        findViewById<TextView>(R.id.gallerySelectButton).setOnClickListener {
+            setSelectMode(!selectMode)
+        }
+        findViewById<TextView>(R.id.gallerySelectCancel).setOnClickListener {
+            setSelectMode(false)
+        }
+        findViewById<TextView>(R.id.galleryDeleteSelected).setOnClickListener {
+            deleteSelected()
         }
 
         val addButton = findViewById<TextView>(R.id.galleryAddButton)
@@ -74,6 +91,10 @@ class GalleryActivity : ComponentActivity() {
         // Gallery is the single root: Back exits the app straight away.
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (selectMode) {
+                    setSelectMode(false)
+                    return
+                }
                 finishAffinity()
             }
         })
@@ -154,6 +175,40 @@ class GalleryActivity : ComponentActivity() {
         }
         dialog.show()
         return dialog
+    }
+
+    // ---------------------------------------------------------------- select mode
+
+    /** Procreate-style bulk delete: tap cards to tick them, then delete in one go. */
+    private fun setSelectMode(on: Boolean) {
+        selectMode = on
+        adapter.selectMode = on
+        if (!on) adapter.selected.clear()
+        findViewById<TextView>(R.id.gallerySelectButton).text =
+            getString(if (on) R.string.gallery_select_done else R.string.gallery_select)
+        adapter.notifyDataSetChanged()
+        updateSelectionBar()
+    }
+
+    private fun updateSelectionBar() {
+        val bar = findViewById<View>(R.id.gallerySelectionBar)
+        bar.visibility = if (selectMode) View.VISIBLE else View.GONE
+        val count = adapter.selected.size
+        findViewById<TextView>(R.id.gallerySelectCount).text =
+            getString(R.string.gallery_selected_count, count)
+        findViewById<TextView>(R.id.galleryDeleteSelected).text =
+            getString(R.string.gallery_delete_selected, count)
+        findViewById<TextView>(R.id.galleryDeleteSelected).isEnabled = count > 0
+        findViewById<TextView>(R.id.galleryDeleteSelected).alpha = if (count > 0) 1f else 0.4f
+    }
+
+    private fun deleteSelected() {
+        if (adapter.selected.isEmpty()) return
+        val ids = adapter.selected.toList()
+        for (id in ids) storage.deleteProject(id)
+        adapter.selected.clear()
+        setSelectMode(false)
+        reload()
     }
 
     // ---------------------------------------------------------------- new canvas

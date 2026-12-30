@@ -35,6 +35,11 @@ class GalleryAdapter(
     var onOpen: ((ProjectStorageManager.ProjectInfo) -> Unit)? = null
     var onMore: ((ProjectStorageManager.ProjectInfo, View) -> Unit)? = null
 
+    /** Select mode: tapping a card toggles it instead of opening the artwork. */
+    var selectMode: Boolean = false
+    val selected: LinkedHashSet<String> = LinkedHashSet()
+    var onToggleSelect: ((ProjectStorageManager.ProjectInfo) -> Unit)? = null
+
     private var items: List<ProjectStorageManager.ProjectInfo> = emptyList()
     private val thumbs = HashMap<String, Bitmap?>()
     private val dateFormat = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
@@ -68,6 +73,28 @@ class GalleryAdapter(
             dateFormat.format(Date(info.modified))
 
         more.setOnClickListener { onMore?.invoke(info, more) }
+        more.visibility = if (selectMode) View.GONE else View.VISIBLE
+
+        // Selection badge in Select mode.
+        val check = view.findViewById<TextView>(R.id.artworkCheck)
+        if (check != null) {
+            check.visibility = if (selectMode) View.VISIBLE else View.GONE
+            val isSelected = selected.contains(info.id)
+            check.text = if (isSelected) "✓" else ""
+            check.setBackgroundResource(
+                if (isSelected) R.drawable.bg_pill_blue else R.drawable.bg_select_ring
+            )
+            check.isSelected = isSelected
+        }
+
+        // Tapping anywhere on the card (or its thumbnail) opens the artwork, or toggles
+        // it while in Select mode. The press-scale touch listener always returns false,
+        // so the click listener fires on the very first tap.
+        val click = View.OnClickListener {
+            if (selectMode) onToggleSelect?.invoke(info) else onOpen?.invoke(info)
+        }
+        view.setOnClickListener(click)
+        thumb.setOnClickListener(click)
         attachPressScale(view)
         return view
     }

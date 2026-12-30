@@ -18,6 +18,19 @@
             android:background="@drawable/bg_thumb_round"
             android:contentDescription="@string/gallery_title"
             android:scaleType="centerCrop" />
+
+        <TextView
+            android:id="@+id/artworkCheck"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_gravity="top|end"
+            android:layout_margin="12dp"
+            android:background="@drawable/bg_select_ring"
+            android:gravity="center"
+            android:textColor="#FFFFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
     </FrameLayout>
 
     <LinearLayout

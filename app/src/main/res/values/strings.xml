@@ -11,6 +11,10 @@
     <string name="gallery_share_failed">Could not share that artwork</string>
     <string name="gallery_custom_size">Custom Size</string>
     <string name="gallery_more">•••</string>
+    <string name="gallery_select">Select</string>
+    <string name="gallery_select_done">Done</string>
+    <string name="gallery_selected_count">%1$d selected</string>
+    <string name="gallery_delete_selected">Delete (%1$d)</string>
     <string name="selection_wand">Wand</string>
     <string name="selection_invert">Invert</string>
     <string name="selection_fill">Fill</string>
