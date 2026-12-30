@@ -1577,6 +1577,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
                 .setStiffness(androidx.dynamicanimation.animation.SpringForce.STIFFNESS_MEDIUM)
                 .setDampingRatio(androidx.dynamicanimation.animation.SpringForce.DAMPING_RATIO_LOW_BOUNCY)
         )
+        spring.setMinimumVisibleChange(0.001f)
         spring.addUpdateListener { _, value, _ ->
             val t = value.coerceIn(0f, 1.2f)
             camera.zoom = startZoom + (1f - startZoom) * t
@@ -1585,7 +1586,16 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
             camera.centerY = startY + (targetY - startY) * t
             requestRenderVsync()
         }
-        spring.animateToFinalPosition(1f)
-        fitSpring = spring
+        try {
+            spring.animateToFinalPosition(1f)
+            fitSpring = spring
+        } catch (e: Exception) {
+            // Fallback: jump straight to the fitted view.
+            camera.zoom = 1f
+            camera.rotation = 0f
+            camera.centerX = targetX
+            camera.centerY = targetY
+            requestRender()
+        }
     }
 }

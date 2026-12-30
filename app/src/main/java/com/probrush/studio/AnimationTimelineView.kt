@@ -76,6 +76,7 @@ class AnimationTimelineView @JvmOverloads constructor(
                 .setStiffness(SpringForce.STIFFNESS_MEDIUM)
                 .setDampingRatio(SpringForce.DAMPING_RATIO_LOW_BOUNCY)
         )
+        setMinimumVisibleChange(0.001f)
         addUpdateListener { _, value, _ ->
             ringScale = value
             invalidate()
@@ -108,8 +109,12 @@ class AnimationTimelineView @JvmOverloads constructor(
         frames = list
         val activeIndex = list.indexOfFirst { it.active }
         if (activeIndex >= 0 && activeIndex != previouslyActive) {
-            ringHolder.value = 1.22f
-            ringSpring.animateToFinalPosition(1f)
+            try {
+                ringHolder.value = 1.22f
+                ringSpring.animateToFinalPosition(1f)
+            } catch (e: Exception) {
+                ringScale = 1f
+            }
         }
         keepActiveVisible(activeIndex)
         invalidate()

@@ -126,13 +126,19 @@ class ProSlider @JvmOverloads constructor(
                         .setStiffness(SpringForce.STIFFNESS_MEDIUM)
                         .setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY)
                 )
+                setMinimumVisibleChange(0.001f)
                 addUpdateListener { _, value, _ ->
                     thumbScale = value
                     invalidate()
                 }
             }
         }
-        thumbSpring?.animateToFinalPosition(target)
+        try {
+            thumbSpring?.animateToFinalPosition(target)
+        } catch (e: Exception) {
+            thumbScale = target
+            invalidate()
+        }
     }
 
     private fun updateFromTouch(touchY: Float) {

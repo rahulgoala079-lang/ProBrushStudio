@@ -996,7 +996,14 @@ class MainActivity : ComponentActivity() {
                 windowManager.defaultDisplay
             }
             val modes = currentDisplay?.supportedModes ?: return
-            val best = modes.maxByOrNull { it.refreshRate } ?: return
+            val currentMode = currentDisplay.mode
+            // Only modes that match the panel's physical resolution are safe to request.
+            val sameSize = modes.filter {
+                it.physicalWidth == currentMode.physicalWidth &&
+                    it.physicalHeight == currentMode.physicalHeight
+            }
+            val candidates = if (sameSize.isNotEmpty()) sameSize else modes.toList()
+            val best = candidates.maxByOrNull { it.refreshRate } ?: return
             val lp = window.attributes
             lp.preferredDisplayModeId = best.modeId
             window.attributes = lp
