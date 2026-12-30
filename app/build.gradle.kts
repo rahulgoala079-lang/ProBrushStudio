@@ -65,5 +65,5 @@ dependencies {
     // library, needed for OnBackPressedDispatcher / OnBackPressedCallback.
     implementation("androidx.activity:activity:1.9.0")
     // Physics-based spring animations (ProcreateSpringAnimator).
-    implementation("androidx.dynamicanimation:dynamicanimation-ktx:1.0.0")
+    implementation("androidx.dynamicanimation:dynamicanimation:1.0.0")
 }
