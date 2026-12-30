@@ -22,4 +22,49 @@
         style="@style/PopoverRow"
         android:text="@string/action_reset_view" />
 
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="4dp"
+        android:layout_marginLeft="14dp"
+        android:layout_marginRight="14dp"
+        android:background="#22FFFFFF" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:letterSpacing="0.14"
+        android:paddingLeft="18dp"
+        android:paddingTop="2dp"
+        android:paddingBottom="2dp"
+        android:text="@string/label_symmetry"
+        android:textColor="@color/text_dim"
+        android:textSize="10sp" />
+
+    <TextView
+        android:id="@+id/symmetryOff"
+        style="@style/PopoverRow"
+        android:text="@string/symmetry_off" />
+
+    <TextView
+        android:id="@+id/symmetryVertical"
+        style="@style/PopoverRow"
+        android:text="@string/symmetry_vertical" />
+
+    <TextView
+        android:id="@+id/symmetryHorizontal"
+        style="@style/PopoverRow"
+        android:text="@string/symmetry_horizontal" />
+
+    <TextView
+        android:id="@+id/symmetryQuadrant"
+        style="@style/PopoverRow"
+        android:text="@string/symmetry_quadrant" />
+
+    <TextView
+        android:id="@+id/symmetryRadial"
+        style="@style/PopoverRow"
+        android:text="@string/symmetry_radial" />
+
 </LinearLayout>

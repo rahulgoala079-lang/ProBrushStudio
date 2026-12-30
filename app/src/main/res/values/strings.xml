@@ -20,6 +20,12 @@
     <string name="export_share">Share</string>
     <string name="export_failed">Export failed</string>
     <string name="action_reset_view">Reset View</string>
+    <string name="label_symmetry">SYMMETRY</string>
+    <string name="symmetry_off">Off</string>
+    <string name="symmetry_vertical">Vertical Mirror</string>
+    <string name="symmetry_horizontal">Horizontal Mirror</string>
+    <string name="symmetry_quadrant">Quadrant</string>
+    <string name="symmetry_radial">Radial / Kaleidoscope</string>
 
     <string name="label_size">SIZE</string>
     <string name="label_opacity">OPACITY</string>

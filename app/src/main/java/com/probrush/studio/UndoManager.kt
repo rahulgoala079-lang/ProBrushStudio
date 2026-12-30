@@ -139,6 +139,18 @@ void main() {
         trim()
     }
 
+    /**
+     * Restores the layer to the snapshot of the newest pixel entry without touching the
+     * stacks. QuickShape uses it to wipe the raw stroke before redrawing the snapped shape.
+     */
+    fun restoreTopPixels(): Boolean {
+        val e = undoStack.lastOrNull() ?: return false
+        if (e.kind != KIND_PIXELS || e.snapshot == 0) return false
+        val layer = layers.findById(e.layerId) ?: return false
+        restore(layer.fbo, e.snapshot)
+        return true
+    }
+
     /** Undoes the newest entry. Returns true when something was undone. */
     fun undo(): Boolean {
         if (undoStack.isEmpty()) return false

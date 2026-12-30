@@ -73,6 +73,7 @@ class MainActivity : Activity() {
     private var brushPopup: PopupWindow? = null
     private var brushAdapter: BrushAdapter? = null
     private var activePreset: BrushPreset = BrushPresets.ALL[0]
+    private var symmetryMode: SymmetryMode = SymmetryMode.OFF
     private var hudHidden = false
     private var lastPickedColor = Color.BLACK
 
@@ -245,6 +246,34 @@ class MainActivity : Activity() {
             popup.dismiss()
             canvasView.resetView()
         }
+
+        val symmetryRows = listOf(
+            R.id.symmetryOff to SymmetryMode.OFF,
+            R.id.symmetryVertical to SymmetryMode.VERTICAL,
+            R.id.symmetryHorizontal to SymmetryMode.HORIZONTAL,
+            R.id.symmetryQuadrant to SymmetryMode.QUADRANT,
+            R.id.symmetryRadial to SymmetryMode.RADIAL
+        )
+        val activeColor = getColor(R.color.accent_bright)
+        val idleColor = getColor(R.color.text_primary)
+
+        fun refreshSymmetry() {
+            for ((id, mode) in symmetryRows) {
+                val row = content.findViewById<TextView>(id)
+                val selected = mode == symmetryMode
+                row.text = if (selected) "✓  " + mode.label else "    " + mode.label
+                row.setTextColor(if (selected) activeColor else idleColor)
+            }
+        }
+
+        for ((id, mode) in symmetryRows) {
+            content.findViewById<TextView>(id).setOnClickListener {
+                symmetryMode = mode
+                canvasView.setSymmetry(mode)
+                refreshSymmetry()
+            }
+        }
+        refreshSymmetry()
 
         popup.showAsDropDown(canvasActionsButton, 0, (6f * density).toInt())
     }
@@ -453,6 +482,8 @@ class MainActivity : Activity() {
             eyedropper.previousColor = canvasView.brush.color
             eyedropper.sampledColor = canvasView.brush.color
         }
+
+        canvasView.onQuickShape = { banner -> showToastPill(banner) }
 
         canvasView.onQuickHistory = { isUndo ->
             showToastPill(getString(if (isUndo) R.string.action_undo else R.string.action_redo))

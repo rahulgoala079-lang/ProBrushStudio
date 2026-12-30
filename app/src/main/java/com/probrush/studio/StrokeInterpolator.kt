@@ -130,6 +130,9 @@ class StrokeInterpolator(private val settings: BrushSettings) {
     /** Called with a ready-to-upload batch of dab instances; the array is reused after the call. */
     var onDabs: ((FloatArray, Int) -> Unit)? = null
 
+    /** QuickShape turns this off so the snapped geometry is not smoothed or shortened. */
+    var bypassStabilizer: Boolean = false
+
     /** Last few input points (at most 4), kept as Catmull-Rom control points. */
     private val pts = ArrayList<StrokePoint>(4)
     private var active = false
@@ -195,7 +198,7 @@ class StrokeInterpolator(private val settings: BrushSettings) {
         rawPressure = pressure
 
         // EMA string-pull stabilizer.
-        val streamline = settings.streamline.coerceIn(0f, 1f)
+        val streamline = if (bypassStabilizer) 0f else settings.streamline.coerceIn(0f, 1f)
         val alpha = 1f - streamline * 0.92f
         smoothX += (x - smoothX) * alpha
         smoothY += (y - smoothY) * alpha
@@ -208,7 +211,7 @@ class StrokeInterpolator(private val settings: BrushSettings) {
         if (!active) return
 
         // Let the stabilizer catch up with the last real sample.
-        val streamline = settings.streamline.coerceIn(0f, 1f)
+        val streamline = if (bypassStabilizer) 0f else settings.streamline.coerceIn(0f, 1f)
         if (streamline > 0.01f) {
             val alpha = 1f - streamline * 0.92f
             for (i in 0 until 6) {

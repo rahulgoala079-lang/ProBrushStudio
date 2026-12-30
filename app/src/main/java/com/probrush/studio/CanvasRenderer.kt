@@ -172,6 +172,24 @@ void main() {
 }
 """
 
+        // ---- symmetry guide lines ---------------------------------------------
+        private const val LINE_VERTEX_SHADER = """#version 300 es
+layout(location = 0) in vec2 aPos;
+uniform mat4 uMatrix;
+void main() {
+    gl_Position = uMatrix * vec4(aPos, 0.0, 1.0);
+}
+"""
+
+        private const val LINE_FRAGMENT_SHADER = """#version 300 es
+precision mediump float;
+uniform vec4 uColor;
+out vec4 fragColor;
+void main() {
+    fragColor = uColor;
+}
+"""
+
         // ---- GPU smudge: pickup the patch under the previous dab --------------
         private const val PICKUP_FRAGMENT_SHADER = """#version 300 es
 precision mediump float;
@@ -310,6 +328,19 @@ void main() {
     private var blendProgram = 0
     private var smudgeProgram = 0
     private var pickupProgram = 0
+    private var lineProgram = 0
+    private var lineVbo = 0
+    private var uLineMatrix = -1
+    private var uLineColor = -1
+    private var guideVertexCount = 0
+    private var guideScratch: FloatBuffer? = null
+
+    /** Symmetry state: which axes the dabs are mirrored across. */
+    val symmetry = SymmetryManager()
+
+    /** Dabs expanded by the symmetry transforms (built once per frame). */
+    private var expanded = FloatArray(0)
+    private var expandedCount = 0
 
     private var uBrushViewProj = -1
     private var uBrushColor = -1
@@ -439,6 +470,7 @@ void main() {
         createCompositeTargets()
         createThumbnailTarget()
         createCarryTarget()
+        buildGuideProgram()
 
         layers.initialize()
         undoManager = UndoManager(layers, CANVAS_SIZE, CANVAS_SIZE)
@@ -810,7 +842,7 @@ void main() {
         }
         layers.release()
 
-        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, blendProgram, shadowProgram, smudgeProgram, pickupProgram)) {
+        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, blendProgram, shadowProgram, smudgeProgram, pickupProgram, lineProgram)) {
             if (p != 0) GLES30.glDeleteProgram(p)
         }
         brushProgram = 0
@@ -820,14 +852,17 @@ void main() {
         shadowProgram = 0
         smudgeProgram = 0
         pickupProgram = 0
+        lineProgram = 0
+        guideVertexCount = 0
 
-        val buffers = intArrayOf(quadVbo, brushQuadVbo, instanceVbo)
+        val buffers = intArrayOf(quadVbo, brushQuadVbo, instanceVbo, lineVbo)
         for (b in buffers) {
             if (b != 0) GLES30.glDeleteBuffers(1, intArrayOf(b), 0)
         }
         quadVbo = 0
         brushQuadVbo = 0
         instanceVbo = 0
+        lineVbo = 0
 
         val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex)
         for (t in textures) {
@@ -1113,6 +1148,52 @@ void main() {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
     }
 
+    /** Compiles the guide-line shader and uploads the current guide geometry. */
+    private fun buildGuideProgram() {
+        lineProgram = linkProgram(LINE_VERTEX_SHADER, LINE_FRAGMENT_SHADER)
+        if (lineProgram != 0) {
+            uLineMatrix = GLES30.glGetUniformLocation(lineProgram, "uMatrix")
+            uLineColor = GLES30.glGetUniformLocation(lineProgram, "uColor")
+        }
+        val ids = IntArray(1)
+        GLES30.glGenBuffers(1, ids, 0)
+        lineVbo = ids[0]
+        uploadGuideLines()
+    }
+
+    /** Rebuilds the guide-line vertex buffer for the current symmetry mode. */
+    private fun uploadGuideLines() {
+        if (lineVbo == 0) return
+        if (guideScratch == null) {
+            guideScratch = ByteBuffer.allocateDirect(128 * 4)
+                .order(ByteOrder.nativeOrder())
+                .asFloatBuffer()
+        }
+        val scratch = guideScratch ?: return
+        val verts = FloatArray(128)
+        val count = symmetry.buildGuideLines(verts)
+        guideVertexCount = count
+        scratch.clear()
+        scratch.put(verts, 0, count)
+        scratch.flip()
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, lineVbo)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, count * 4, scratch, GLES30.GL_DYNAMIC_DRAW)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+    }
+
+    /** Sets the symmetry mode (mirror axes) and refreshes the guide overlay. */
+    fun setSymmetry(mode: SymmetryMode) {
+        symmetry.mode = mode
+        uploadGuideLines()
+    }
+
+    /** QuickShape: puts the active layer back to the pre-stroke snapshot (no undo pop). */
+    fun quickShapeRestore() {
+        pendingCount = 0
+        undoManager?.restoreTopPixels()
+        compositeDirty = true
+    }
+
     /** Creates the 256x256 stamp texture and fills it with the current brush's stamp. */
     private fun createBrushTexture() {
         val ids = IntArray(1)
@@ -1207,13 +1288,17 @@ void main() {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, brushTex)
         GLES30.glUniform1i(uBrushSampler, 0)
 
+        // Mirror every dab across the active symmetry axes: one instanced draw call.
+        val src = expandSymmetry()
+        val total = expandedCount
+
         bindDabAttributes()
 
         var offset = 0
-        while (offset < pendingCount) {
-            val n = Math.min(MAX_INSTANCES, pendingCount - offset)
+        while (offset < total) {
+            val n = Math.min(MAX_INSTANCES, total - offset)
             instanceScratch.clear()
-            instanceScratch.put(pending, offset * STRIDE, n * STRIDE)
+            instanceScratch.put(src, offset * STRIDE, n * STRIDE)
             instanceScratch.flip()
             GLES30.glBufferData(
                 GLES30.GL_ARRAY_BUFFER,
@@ -1228,6 +1313,92 @@ void main() {
         unbindDabAttributes()
         pendingCount = 0
         compositeDirty = true
+    }
+
+    /**
+     * Expands the pending dabs by the symmetry transforms: vertical / horizontal mirror,
+     * quadrant (4 copies) or 8-way radial around the canvas centre. Sets [expandedCount]
+     * and returns the array to upload (the pending buffer itself when symmetry is off).
+     */
+    private fun expandSymmetry(): FloatArray {
+        val mode = symmetry.mode
+        val copies = mode.copies
+        if (copies <= 1) {
+            expandedCount = pendingCount
+            return pending
+        }
+
+        val total = pendingCount * copies
+        if (expanded.size < total * STRIDE) expanded = FloatArray(total * STRIDE)
+
+        val w = CANVAS_SIZE.toFloat()
+        val h = CANVAS_SIZE.toFloat()
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val halfPi = (Math.PI * 0.5).toFloat()
+
+        var out = 0
+        for (i in 0 until pendingCount) {
+            val o = i * STRIDE
+            val x = pending[o]
+            val y = pending[o + 1]
+            val r = pending[o + 2]
+            val rot = pending[o + 3]
+            val a = pending[o + 4]
+            val seed = pending[o + 5]
+
+            // 0: the original dab.
+            putDab(out++, x, y, r, rot, a, seed)
+
+            when (mode) {
+                SymmetryMode.VERTICAL -> {
+                    putDab(out++, w - x, y, r, halfPi - rot, a, seed)
+                }
+                SymmetryMode.HORIZONTAL -> {
+                    putDab(out++, x, h - y, r, -rot, a, seed)
+                }
+                SymmetryMode.QUADRANT -> {
+                    putDab(out++, w - x, y, r, halfPi - rot, a, seed)
+                    putDab(out++, x, h - y, r, -rot, a, seed)
+                    putDab(out++, w - x, h - y, r, halfPi + rot, a, seed)
+                }
+                SymmetryMode.RADIAL -> {
+                    for (k in 1 until 8) {
+                        val ang = k * (Math.PI / 4.0)
+                        val c = kotlin.math.cos(ang).toFloat()
+                        val s = kotlin.math.sin(ang).toFloat()
+                        val dx = x - cx
+                        val dy = y - cy
+                        putDab(
+                            out++,
+                            cx + dx * c - dy * s,
+                            cy + dx * s + dy * c,
+                            r,
+                            rot + ang.toFloat(),
+                            a,
+                            seed
+                        )
+                    }
+                }
+                SymmetryMode.OFF -> Unit
+            }
+        }
+        expandedCount = out
+        return expanded
+    }
+
+    private fun putDab(
+        index: Int, x: Float, y: Float, radius: Float, rot: Float, alpha: Float, seed: Float
+    ) {
+        val o = index * STRIDE
+        expanded[o] = x
+        expanded[o + 1] = y
+        expanded[o + 2] = radius
+        expanded[o + 3] = rot
+        expanded[o + 4] = alpha
+        expanded[o + 5] = seed
+        expanded[o + 6] = 0f
+        expanded[o + 7] = 0f
     }
 
     /** Binds the dab quad (attribute 0) and the per-instance attributes (1..5, divisor 1). */
@@ -1521,6 +1692,33 @@ void main() {
             drawUnitQuad()
             GLES30.glDisable(GLES30.GL_BLEND)
         }
+
+        drawGuideLines()
+    }
+
+    /** Thin translucent cyan symmetry guides, drawn over the viewport only. */
+    private fun drawGuideLines() {
+        if (lineProgram == 0 || guideVertexCount == 0 || lineVbo == 0) return
+
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFuncSeparate(
+            GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA,
+            GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA
+        )
+        GLES30.glUseProgram(lineProgram)
+        GLES30.glUniformMatrix4fv(uLineMatrix, 1, false, viewMatrix, 0)
+        // #8038BDF8, premultiplied.
+        GLES30.glUniform4f(uLineColor, 0.110f, 0.371f, 0.486f, 0.502f)
+        GLES30.glLineWidth(2f)
+
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, lineVbo)
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glVertexAttribDivisor(0, 0)
+        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 0, 0)
+        GLES30.glDrawArrays(GLES30.GL_LINES, 0, guideVertexCount / 2)
+        GLES30.glDisableVertexAttribArray(0)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        GLES30.glDisable(GLES30.GL_BLEND)
     }
 
     /** Copies [texture] into the FBO [targetFbo] at canvas size (used by Duplicate). */

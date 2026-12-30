@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import android.util.AttributeSet
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.animation.OvershootInterpolator
@@ -170,6 +171,9 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         const val MODE_DRAW = 2
         const val MODE_GESTURE = 3
         const val MODE_EYEDROPPER = 4
+        const val MODE_SHAPE_EDIT = 5
+        const val QUICK_SHAPE_HOLD_MS = 400L
+        const val MAX_STROKE_POINTS = 4000
 
         const val TAP_TIMEOUT_MS = 350L
         const val EYEDROPPER_LONG_PRESS_MS = 350L
@@ -216,6 +220,9 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     /** Fired on the UI thread after a two-finger (undo) or three-finger (redo) tap. */
     var onQuickHistory: ((Boolean) -> Unit)? = null
 
+    /** Fired on the UI thread with the QuickShape banner text ("Line Created", ...). */
+    var onQuickShape: ((String) -> Unit)? = null
+
     /** When true a single-finger touch on the canvas picks a colour instead of painting. */
     var eyedropperMode: Boolean = false
 
@@ -239,6 +246,19 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
             pickColorAt(downX, downY)
             onEyedropperStart?.invoke()
         }
+    }
+
+    // ---- QuickShape -------------------------------------------------------------
+    private val strokePoints = ArrayList<Float>(512)
+    private var shapeKind: QuickShapeKind = QuickShapeKind.LINE
+    private var shapeStartX = 0f
+    private var shapeStartY = 0f
+    private var shapeEndX = 0f
+    private var shapeEndY = 0f
+    private var angleSnapActive = false
+
+    private val quickShapeRunnable = Runnable {
+        if (mode == MODE_DRAW) triggerQuickShape()
     }
 
     // ---- pinch-to-fit -----------------------------------------------------------
@@ -451,6 +471,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
 
     private fun onDown(event: MotionEvent) {
         fitAnimator?.cancel()
+        removeCallbacks(quickShapeRunnable)
         if (eyedropperMode) {
             mode = MODE_EYEDROPPER
             pickColorAt(event.x, event.y)
@@ -472,8 +493,16 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
 
     private fun onPointerDown(event: MotionEvent) {
         removeCallbacks(longPressRunnable)
+        removeCallbacks(quickShapeRunnable)
         maxPointers = max(maxPointers, event.pointerCount)
         if (mode != MODE_GESTURE) gestureStartZoom = camera.zoom
+
+        if (mode == MODE_SHAPE_EDIT) {
+            // Second finger while editing a QuickShape line: snap the angle to 15 degrees.
+            angleSnapActive = true
+            redrawShapeLine()
+            return
+        }
 
         when (mode) {
             MODE_PENDING -> {
@@ -510,7 +539,84 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
                 if (event.pointerCount >= 2) applyGestureMove(event)
             }
             MODE_EYEDROPPER -> pickColorAt(event.x, event.y)
+            MODE_SHAPE_EDIT -> {
+                if (shapeKind == QuickShapeKind.LINE) {
+                    camera.screenToCanvas(event.x, event.y, canvasPoint)
+                    shapeEndX = canvasPoint[0]
+                    shapeEndY = canvasPoint[1]
+                    redrawShapeLine()
+                }
+            }
         }
+    }
+
+    // =====================================================================
+    // QuickShape
+    // =====================================================================
+
+    /** Recognises the held stroke and replaces it with the snapped geometry. */
+    private fun triggerQuickShape() {
+        val n = strokePoints.size / 2
+        if (n < 4) return
+        val pts = strokePoints.toFloatArray()
+        val result = QuickShapeDetector.detect(pts, n) ?: return
+
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        onQuickShape?.invoke(result.kind.banner)
+
+        interpolator.cancel()
+        shapeKind = result.kind
+        shapeStartX = pts[0]
+        shapeStartY = pts[1]
+        shapeEndX = pts[(n - 1) * 2]
+        shapeEndY = pts[(n - 1) * 2 + 1]
+        mode = MODE_SHAPE_EDIT
+
+        if (result.kind == QuickShapeKind.LINE) {
+            redrawShapeLine()
+        } else {
+            drawShape(result)
+        }
+        requestRender()
+    }
+
+    /** Restores the layer to the pre-stroke snapshot and redraws a snapped shape. */
+    private fun drawShape(result: QuickShapeResult) {
+        queueEvent { renderer.quickShapeRestore() }
+        interpolator.bypassStabilizer = true
+        interpolator.begin(result.points[0], result.points[1], 0.9f)
+        for (i in 1 until result.count) {
+            interpolator.addPoint(result.points[i * 2], result.points[i * 2 + 1], 0.9f)
+        }
+        interpolator.end()
+        requestRender()
+    }
+
+    /** Redraws the QuickShape line from its start to the current finger position. */
+    private fun redrawShapeLine() {
+        var ex = shapeEndX
+        var ey = shapeEndY
+        if (angleSnapActive) {
+            val dx = ex - shapeStartX
+            val dy = ey - shapeStartY
+            val len = hypot(dx, dy)
+            val step = Math.PI / 12.0
+            val a = Math.round(atan2(dy.toDouble(), dx.toDouble()) / step) * step
+            ex = shapeStartX + (cos(a) * len).toFloat()
+            ey = shapeStartY + (sin(a) * len).toFloat()
+        }
+        queueEvent { renderer.quickShapeRestore() }
+        interpolator.bypassStabilizer = true
+        interpolator.begin(shapeStartX, shapeStartY, 0.9f)
+        interpolator.addPoint(ex, ey, 0.9f)
+        interpolator.end()
+        requestRender()
+    }
+
+    /** Sets the symmetry mode (mirror axes) used by the renderer. */
+    fun setSymmetry(mode: SymmetryMode) {
+        queueEvent { renderer.setSymmetry(mode) }
+        requestRender()
     }
 
     /** Eyedropper: map the touch to canvas space and read the composited pixel. */
@@ -540,14 +646,24 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     }
 
     private fun onPointerUp(event: MotionEvent) {
+        if (mode == MODE_SHAPE_EDIT) {
+            angleSnapActive = false
+            redrawShapeLine()
+            return
+        }
         // Re-baseline on the fingers that stay down (the lifting pointer is skipped).
         sampleGesture(event, event.actionIndex)
     }
 
     private fun onUp(event: MotionEvent) {
         removeCallbacks(longPressRunnable)
+        removeCallbacks(quickShapeRunnable)
         val duration = event.eventTime - downTime
         when (mode) {
+            MODE_SHAPE_EDIT -> {
+                interpolator.bypassStabilizer = false
+                angleSnapActive = false
+            }
             MODE_PENDING -> {
                 // Single tap: drop one dab.
                 placeTapDot(event.x, event.y)
@@ -583,6 +699,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
 
     /** Ends the interpolated stroke and lets the renderer draw its tail and refresh the thumbnail. */
     private fun finishStroke() {
+        removeCallbacks(quickShapeRunnable)
         interpolator.end()
         queueEvent { renderer.endStroke() }
         onStrokeEnd?.invoke()
@@ -597,6 +714,8 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         camera.screenToCanvas(downX, downY, canvasPoint)
         // Snapshot first, then the dabs: queueEvent keeps that order on the GL thread.
         queueEvent { renderer.beginStroke() }
+        strokePoints.clear()
+        recordStrokePoint(canvasPoint[0], canvasPoint[1])
         interpolator.begin(canvasPoint[0], canvasPoint[1], downPressure)
         lastMoveTime = downTime
         lastMoveX = downX
@@ -618,6 +737,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
             val pressure = resolvePressure(toolType, event.getHistoricalPressure(i), sx, sy, time)
             camera.screenToCanvas(sx, sy, canvasPoint)
             interpolator.addPoint(canvasPoint[0], canvasPoint[1], pressure)
+            recordStrokePoint(canvasPoint[0], canvasPoint[1])
         }
 
         val sx = event.x
@@ -625,8 +745,19 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         val pressure = resolvePressure(toolType, event.pressure, sx, sy, event.eventTime)
         camera.screenToCanvas(sx, sy, canvasPoint)
         interpolator.addPoint(canvasPoint[0], canvasPoint[1], pressure)
+        recordStrokePoint(canvasPoint[0], canvasPoint[1])
+
+        // QuickShape: a 400 ms hold at the end of the stroke snaps the geometry.
+        removeCallbacks(quickShapeRunnable)
+        postDelayed(quickShapeRunnable, QUICK_SHAPE_HOLD_MS)
 
         requestRender()
+    }
+
+    private fun recordStrokePoint(x: Float, y: Float) {
+        if (strokePoints.size >= MAX_STROKE_POINTS * 2) return
+        strokePoints.add(x)
+        strokePoints.add(y)
     }
 
     private fun placeTapDot(sx: Float, sy: Float) {
