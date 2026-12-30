@@ -50,6 +50,8 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `LiquifyManager.kt` | Liquify warp mode / size / strength state |
 | `GalleryActivity.kt` | Launcher gallery: 2-column project grid, canvas presets, card actions |
 | `ProjectStorageManager.kt` | `project.json` + `layer_<id>.png` + `thumbnail.png` per project |
+| `ColorDropManager.kt` | Scanline flood fill with a soft-edged threshold (ColorDrop) |
+| `TextToolManager.kt` | Typography state + text rasteriser (5 fonts, tracking, alignment) |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
 | `ProSlider.kt` | Vertical Procreate slider (tapered thumb) for size and opacity |
@@ -135,6 +137,22 @@ instances (mirrored or rotated about the canvas centre) before the single instan
 draw call, so all copies render together. The guide lines are a screen-space overlay
 (`#8038BDF8`, drawn with a tiny line shader over the viewport) — they never touch the
 layer FBOs or the exported PNG.
+
+## Step 11: ColorDrop, text tool, first-launch canvas
+
+- **ColorDrop** — drag from the active colour disc in the top-right: a 28dp droplet
+  pill follows the finger. Releasing over the canvas floods the region under it with a
+  scanline flood fill (threshold 0–100%, default 35%, alpha-lock aware, soft edge blend
+  so anti-aliased lineart fills without a halo). The top capsule
+  "ColorDrop Threshold: 35%" re-fills live as you drag the slider; ✓ commits and ✕
+  restores the snapshot.
+- **Add Text** (Canvas Actions) — creates a new layer and shows a dark text-entry bar
+  with live preview plus a typography bar: font style (Sans-Serif, Serif, Monospace,
+  Cursive, Condensed Bold), size, letter spacing, alignment (Left / Center / Right) and
+  colour synced with the colour disc. The text block moves with one finger and
+  pinch-scales / rotates with two; ✓ rasterises it onto the layer, ✕ removes it.
+- **First launch** — when the gallery is empty, "Artwork 1" (2048×2048, white) is
+  created automatically so the app never opens to a blank gallery.
 
 ## Step 9: gallery, projects, canvas sizes
 
