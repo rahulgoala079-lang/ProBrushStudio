@@ -381,6 +381,15 @@ Share | Video | Prefs** — and a scrollable row list per tab.
 Also adds 10 classic **Organic** brushes — Rainforest, Snow Gum, Mountain Ash, Paper
 Daisy, Swordgrass, Wildgrass, Twig, Reed, Bamboo, Sable (131 brushes in total).
 
+### Brush Library layout
+
+The Tune / Dynamics panel (`brushTunePanel`) is hidden by default so the brush list
+fills the whole 420dp popover and 6–7 brushes are visible at once. A ⚙ button in the
+header (or tapping the already-active brush a second time) toggles the Studio / Tune
+panel (Tune & Dynamics curve, Dilution, Charge, Dual Brush, Streamline, Spacing, Taper,
+Reset). Each row now stacks the bold 13sp brush name above a full-width 32dp white
+curved stroke preview, so names are never truncated.
+
 ## Brush Library redesign
 
 The popover keeps its `#F21C1C1E` obsidian glass card and adds a **🔍 Search** field
