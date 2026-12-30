@@ -235,6 +235,19 @@ Share dialog at the end.
   and `AnimationExporter` muxes the audio track (MediaExtractor -> MediaMuxer) into the
   exported MP4.
 
+## One-tap landscape / portrait toggle
+
+A 20dp `ic_screen_rotate` button sits in the top toolbar (the flat weighted row keeps
+all 13 items inside 360dp) and the Canvas Actions (wrench) popover has a
+"Rotate Screen (Landscape / Portrait)" row. Tapping either toggles
+`requestedOrientation` between `SCREEN_ORIENTATION_SENSOR_LANDSCAPE` and
+`SCREEN_ORIENTATION_PORTRAIT` with a CLOCK_TICK haptic.
+
+`MainActivity` already declares `configChanges="orientation|screenSize|screenLayout|keyboardHidden"`,
+so the activity and the GL layer FBOs survive the rotation;
+`onConfigurationChanged` re-fits the camera (`refitAfterRotation` -> `animateCameraToFit`)
+and re-applies the immersive bars, so no stroke is ever lost.
+
 ## Brush Library crash fix & flat toolbar
 
 Tapping the Brush icon crashed because the category tab icon array had 7 entries while
