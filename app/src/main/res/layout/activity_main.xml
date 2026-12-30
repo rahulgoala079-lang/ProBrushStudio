@@ -58,6 +58,12 @@
 
             <!-- Left group -->
             <ImageView
+                android:id="@+id/galleryButton"
+                style="@style/ToolIcon"
+                android:contentDescription="@string/action_gallery"
+                android:src="@drawable/ic_gallery" />
+
+            <ImageView
                 android:id="@+id/canvasActionsButton"
                 style="@style/ToolIcon"
                 android:contentDescription="@string/action_canvas_actions"

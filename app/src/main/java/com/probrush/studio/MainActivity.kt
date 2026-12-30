@@ -1,6 +1,7 @@
 package com.probrush.studio
 
 import android.app.AlertDialog
+import android.content.Intent
 import android.os.SystemClock
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -44,6 +45,12 @@ import kotlin.math.roundToInt
  */
 class MainActivity : ComponentActivity() {
 
+    companion object {
+        const val EXTRA_PROJECT_ID = "projectId"
+        const val EXTRA_WIDTH = "width"
+        const val EXTRA_HEIGHT = "height"
+    }
+
     private lateinit var canvasView: CanvasGLSurfaceView
     private lateinit var previewView: BrushPreviewView
     private lateinit var eyedropper: EyedropperOverlayView
@@ -85,6 +92,12 @@ class MainActivity : ComponentActivity() {
 
     // Step 10: time-lapse recorder + liquify warp
     private val timeLapse by lazy { TimeLapseRecorder(this) }
+    private val projectStorage by lazy { ProjectStorageManager(this) }
+    private var projectId: String = "default"
+    private var canvasWidth = 2048
+    private var canvasHeight = 2048
+    private var projectName: String = "Untitled"
+    private lateinit var galleryButton: ImageView
     private var tlDialog: AlertDialog? = null
     private var tlPlaying = false
     private var tlIndex = 0
@@ -168,14 +181,10 @@ class MainActivity : ComponentActivity() {
     private val backCallback = object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
             if (handleBackPanel()) return
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastBackPress <= 2000L) {
-                isEnabled = false
-                finish()
-            } else {
-                lastBackPress = now
-                Toast.makeText(this@MainActivity, R.string.press_back_again, Toast.LENGTH_SHORT).show()
-            }
+            // All panels closed: save the artwork and go back to the gallery.
+            saveProject()
+            startActivity(Intent(this@MainActivity, GalleryActivity::class.java))
+            finish()
         }
     }
 
@@ -200,6 +209,8 @@ class MainActivity : ComponentActivity() {
         applyImmersiveMode()
 
         canvasView = findViewById(R.id.canvasView)
+        canvasView.setCanvasSize(canvasWidth, canvasHeight)
+        galleryButton = findViewById(R.id.galleryButton)
         previewView = findViewById(R.id.brushPreview)
         eyedropper = findViewById(R.id.eyedropperOverlay)
         exportManager = ExportManager(this)
@@ -259,6 +270,23 @@ class MainActivity : ComponentActivity() {
         liqStrengthSeek = findViewById(R.id.liqStrengthSeek)
         wireLiquify()
         canvasView.onTimeLapseFrame = { bitmap -> timeLapse.capture(bitmap) }
+        canvasView.onProjectCaptured = { layers, thumb, activeIndex ->
+            val name = projectName
+            val w = canvasWidth
+            val h = canvasHeight
+            Thread {
+                projectStorage.writeProject(
+                    projectId, name, w, h, Color.WHITE, activeIndex, layers, thumb
+                )
+            }.start()
+        }
+        galleryButton.setOnClickListener { view ->
+            tick(view)
+            saveProject()
+            startActivity(Intent(this, GalleryActivity::class.java))
+            finish()
+        }
+        loadProjectIfExists()
 
         adjustmentBar = findViewById(R.id.adjustmentBar)
         adjustmentTitle = findViewById(R.id.adjustmentTitle)
@@ -300,6 +328,7 @@ class MainActivity : ComponentActivity() {
         colorPopup?.dismiss()
         brushPopup?.dismiss()
         adjustmentsPopup?.dismiss()
+        saveProject()
         canvasView.onPause()
     }
 
@@ -839,6 +868,61 @@ class MainActivity : ComponentActivity() {
                         .setNegativeButton(R.string.dialog_close, null)
                         .show()
                 }
+            }
+        }.start()
+    }
+
+    // =====================================================================
+    // Step 9: project save / load
+    // =====================================================================
+
+    /** Reads every layer back from the GPU and writes PNGs + project.json off the UI thread. */
+    private fun saveProject() {
+        canvasView.requestProjectCapture()
+    }
+
+    private fun loadProjectIfExists() {
+        val json = projectStorage.readJson(projectId) ?: return
+        projectName = json.optString("name", "Untitled")
+        val arr = json.optJSONArray("layers") ?: return
+        val count = arr.length()
+        if (count == 0) return
+        val background = json.optInt("background", Color.WHITE)
+        val activeIndex = json.optInt("activeLayerIndex", 0)
+
+        val ids = IntArray(count)
+        val names = arrayOfNulls<String>(count)
+        val visible = BooleanArray(count)
+        val opacity = FloatArray(count)
+        val blend = IntArray(count)
+        val alphaLock = BooleanArray(count)
+        val clipped = BooleanArray(count)
+        for (i in 0 until count) {
+            val o = arr.getJSONObject(i)
+            ids[i] = o.optInt("id", i + 1)
+            names[i] = o.optString("name", "Layer " + (i + 1))
+            visible[i] = o.optBoolean("isVisible", true)
+            opacity[i] = o.optDouble("opacity", 1.0).toFloat()
+            blend[i] = o.optInt("blendMode", 0)
+            alphaLock[i] = o.optBoolean("alphaLock", false)
+            clipped[i] = o.optBoolean("isClipped", false)
+        }
+
+        Thread {
+            val data = ArrayList<LayerRestoreData>()
+            for (i in 0 until count) {
+                val bmp = android.graphics.BitmapFactory.decodeFile(
+                    projectStorage.layerFile(projectId, ids[i]).absolutePath
+                )
+                data.add(
+                    LayerRestoreData(
+                        ids[i], names[i] ?: "Layer", visible[i], opacity[i], blend[i],
+                        alphaLock[i], clipped[i], bmp
+                    )
+                )
+            }
+            runOnUiThread {
+                canvasView.restoreProject(data, background, activeIndex)
             }
         }.start()
     }

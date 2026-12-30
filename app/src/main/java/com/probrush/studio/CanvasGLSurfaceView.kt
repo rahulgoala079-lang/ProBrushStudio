@@ -38,6 +38,8 @@ class Camera2D {
         const val MAX_ZOOM = 24f
     }
 
+    @Volatile var canvasWidth: Float = CANVAS_SIZE.toFloat()
+    @Volatile var canvasHeight: Float = CANVAS_SIZE.toFloat()
     @Volatile var centerX: Float = CANVAS_SIZE * 0.5f
     @Volatile var centerY: Float = CANVAS_SIZE * 0.5f
     @Volatile var zoom: Float = 1f
@@ -54,15 +56,15 @@ class Camera2D {
 
     /** Scale that makes the whole canvas fit the viewport at zoom = 1. */
     fun fitScale(): Float =
-        min(viewportWidth.toFloat() / CANVAS_SIZE, viewportHeight.toFloat() / CANVAS_SIZE)
+        min(viewportWidth.toFloat() / canvasWidth, viewportHeight.toFloat() / canvasHeight)
 
     /** Canvas pixels -> screen pixels. */
     fun currentScale(): Float = fitScale() * zoom
 
     /** Puts the whole canvas in view, unrotated. */
     fun reset() {
-        centerX = CANVAS_SIZE * 0.5f
-        centerY = CANVAS_SIZE * 0.5f
+        centerX = canvasWidth * 0.5f
+        centerY = canvasHeight * 0.5f
         zoom = 1f
         rotation = 0f
     }
@@ -194,7 +196,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
 
     val camera = Camera2D()
     val brush = BrushSettings()
-    private val renderer = CanvasRenderer(camera, brush)
+    private var renderer = CanvasRenderer(camera, brush)
     private val interpolator = StrokeInterpolator(brush)
 
     /** Notified on the UI thread whenever undo/redo availability changes. */
@@ -247,6 +249,9 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
 
     /** Fired on the UI thread with a 720x720 time-lapse keyframe. */
     var onTimeLapseFrame: ((Bitmap) -> Unit)? = null
+
+    /** Fired on the UI thread with every layer bitmap + thumbnail for a project save. */
+    var onProjectCaptured: ((List<LayerSaveData>, Bitmap, Int) -> Unit)? = null
 
     /** Liquify warp state (mode, size, strength, active). */
     val liquify = LiquifyManager()
@@ -326,6 +331,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     private var lastMoveY = 0f
     private var velocityPressure = 0.6f
 
+
     init {
         setEGLContextClientVersion(3)
         setPreserveEGLContextOnPause(true)
@@ -337,9 +343,15 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
             System.arraycopy(data, 0, copy, 0, copy.size)
             queueEvent { renderer.submitDabs(copy, count) }
         }
+        wireRendererCallbacks()
+    }
+
+    /** Re-attaches the renderer -> view callbacks (also after a canvas-size change). */
+    private fun wireRendererCallbacks() {
         renderer.onHistoryChanged = { canUndo, canRedo ->
             post { onHistoryChanged?.invoke(canUndo, canRedo) }
         }
+
         renderer.onLayersChanged = { list ->
             post { onLayersChanged?.invoke(list) }
         }
@@ -360,6 +372,9 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         }
         renderer.onLoupePatch = { patch ->
             post { onLoupePatch?.invoke(patch) }
+        }
+        renderer.onProjectCaptured = { list, thumb, activeIndex ->
+            post { onProjectCaptured?.invoke(list, thumb, activeIndex) }
         }
     }
 
@@ -728,6 +743,21 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         onEyedropperMove?.invoke(screenX, screenY)
     }
 
+    /**
+     * Sets the project canvas size (call before the first frame). Re-creates the
+     * renderer with the new dimensions and resets the camera to fit.
+     */
+    fun setCanvasSize(w: Int, h: Int) {
+        if (w == renderer.canvasW && h == renderer.canvasH) return
+        camera.canvasWidth = w.toFloat()
+        camera.canvasHeight = h.toFloat()
+        camera.reset()
+        renderer = CanvasRenderer(camera, brush, w, h)
+        wireRendererCallbacks()
+        setRenderer(renderer)
+        requestRender()
+    }
+
     /** True while an adjustment preview is open: the canvas ignores touches. */
     var inputLocked: Boolean = false
 
@@ -768,12 +798,12 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         val bw = bitmap.width.toFloat()
         val bh = bitmap.height.toFloat()
         if (bw <= 0f || bh <= 0f) return
-        val size = Camera2D.CANVAS_SIZE.toFloat()
-        val fit = min(size / bw, size / bh)
+        val size = camera.canvasWidth
+        val fit = min(min(camera.canvasWidth / bw, camera.canvasHeight / bh), 1e9f)
         val w = bw * fit
         val h = bh * fit
-        val x0 = (size - w) * 0.5f
-        val y0 = (size - h) * 0.5f
+        val x0 = (camera.canvasWidth - w) * 0.5f
+        val y0 = (camera.canvasHeight - h) * 0.5f
         queueEvent { renderer.insertPhotoLayer(bitmap, x0, y0, w, h) }
         selection.setRect(x0, y0, x0 + w, y0 + h)
         liftSelection()
@@ -819,6 +849,17 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     /** Asks the renderer for a 720x720 time-lapse keyframe. */
     fun requestTimeLapseFrame() {
         queueEvent { renderer.requestTimeLapseFrame() }
+    }
+
+    /** Asks the renderer to read back every layer + thumbnail (project save). */
+    fun requestProjectCapture() {
+        queueEvent { renderer.captureProject() }
+    }
+
+    /** Rebuilds the layer stack from a saved project. */
+    fun restoreProject(data: List<LayerRestoreData>, background: Int, activeIndex: Int) {
+        queueEvent { renderer.restoreProject(data, background, activeIndex) }
+        requestRender()
     }
 
     /** Switches the active tool on the GL thread (Brush / Smudge / Eraser). */
@@ -1211,7 +1252,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
 
     /** Selects the whole canvas (every non-transparent pixel of the active layer). */
     fun selectAllLayer() {
-        selection.setRect(0f, 0f, Camera2D.CANVAS_SIZE.toFloat(), Camera2D.CANVAS_SIZE.toFloat())
+        selection.setRect(0f, 0f, camera.canvasWidth, camera.canvasHeight)
         liftSelection()
     }
 
@@ -1305,8 +1346,8 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         val startRotation = camera.rotation
         val startX = camera.centerX
         val startY = camera.centerY
-        val targetX = Camera2D.CANVAS_SIZE * 0.5f
-        val targetY = Camera2D.CANVAS_SIZE * 0.5f
+        val targetX = camera.canvasWidth * 0.5f
+        val targetY = camera.canvasHeight * 0.5f
 
         val animator = ValueAnimator.ofFloat(0f, 1f)
         animator.duration = 340L

@@ -92,14 +92,16 @@ class DrawingGuideOverlay @JvmOverloads constructor(
         )
 
         // Canvas quad on screen, used as the clip region.
+        val cw = cam.canvasWidth
+        val ch = cam.canvasHeight
         clipPath.reset()
         cam.canvasToScreen(0f, 0f, screenPoint)
         clipPath.moveTo(screenPoint[0], screenPoint[1])
-        cam.canvasToScreen(Camera2D.CANVAS_SIZE.toFloat(), 0f, screenPoint)
+        cam.canvasToScreen(cw, 0f, screenPoint)
         clipPath.lineTo(screenPoint[0], screenPoint[1])
-        cam.canvasToScreen(Camera2D.CANVAS_SIZE.toFloat(), Camera2D.CANVAS_SIZE.toFloat(), screenPoint)
+        cam.canvasToScreen(cw, ch, screenPoint)
         clipPath.lineTo(screenPoint[0], screenPoint[1])
-        cam.canvasToScreen(0f, Camera2D.CANVAS_SIZE.toFloat(), screenPoint)
+        cam.canvasToScreen(0f, ch, screenPoint)
         clipPath.lineTo(screenPoint[0], screenPoint[1])
         clipPath.close()
 
@@ -110,9 +112,9 @@ class DrawingGuideOverlay @JvmOverloads constructor(
         canvas.concat(screenMatrix)
 
         when (type) {
-            GuideType.GRID -> drawGrid(canvas)
-            GuideType.ISOMETRIC -> drawIsometric(canvas)
-            GuideType.PERSPECTIVE -> drawPerspective(canvas)
+            GuideType.GRID -> drawGrid(canvas, cw, ch)
+            GuideType.ISOMETRIC -> drawIsometric(canvas, cw, ch)
+            GuideType.PERSPECTIVE -> drawPerspective(canvas, maxOf(cw, ch))
             GuideType.NONE -> Unit
         }
 
@@ -135,34 +137,32 @@ class DrawingGuideOverlay @JvmOverloads constructor(
         screenMatrix.setValues(floatArrayOf(a, b, c, d, e, f, 0f, 0f, 1f))
     }
 
-    private fun drawGrid(canvas: Canvas) {
-        val size = Camera2D.CANVAS_SIZE.toFloat()
+    private fun drawGrid(canvas: Canvas, cw: Float, ch: Float) {
         var x = 0f
-        while (x <= size) {
-            canvas.drawLine(x, 0f, x, size, paint)
+        while (x <= cw) {
+            canvas.drawLine(x, 0f, x, ch, paint)
             x += gridSize
         }
         var y = 0f
-        while (y <= size) {
-            canvas.drawLine(0f, y, size, y, paint)
+        while (y <= ch) {
+            canvas.drawLine(0f, y, cw, y, paint)
             y += gridSize
         }
     }
 
-    private fun drawIsometric(canvas: Canvas) {
-        val size = Camera2D.CANVAS_SIZE.toFloat()
+    private fun drawIsometric(canvas: Canvas, cw: Float, ch: Float) {
         val slope = tan(Math.toRadians(30.0)).toFloat()   // 0.577
-        val span = size * slope
+        val span = cw * slope
         var c = -span
-        while (c <= size + span) {
-            canvas.drawLine(0f, c, size, c + span, paint)
-            canvas.drawLine(0f, c + span, size, c, paint)
+        while (c <= ch + span) {
+            canvas.drawLine(0f, c, cw, c + span, paint)
+            canvas.drawLine(0f, c + span, cw, c, paint)
             c += gridSize
         }
     }
 
-    private fun drawPerspective(canvas: Canvas) {
-        val reach = Camera2D.CANVAS_SIZE * 1.6f
+    private fun drawPerspective(canvas: Canvas, longest: Float) {
+        val reach = longest * 1.6f
         val rays = 32
         for (i in 0 until rays) {
             val a = i.toDouble() / rays * Math.PI * 2.0
@@ -188,8 +188,8 @@ class DrawingGuideOverlay @JvmOverloads constructor(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
                 cam.screenToCanvas(event.x, event.y, canvasPoint)
-                vanishingX = canvasPoint[0].coerceIn(0f, Camera2D.CANVAS_SIZE.toFloat())
-                vanishingY = canvasPoint[1].coerceIn(0f, Camera2D.CANVAS_SIZE.toFloat())
+                vanishingX = canvasPoint[0].coerceIn(0f, cam.canvasWidth)
+                vanishingY = canvasPoint[1].coerceIn(0f, cam.canvasHeight)
                 invalidate()
                 return true
             }
