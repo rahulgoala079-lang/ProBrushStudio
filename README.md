@@ -46,6 +46,8 @@ Artifacts). `workflow_dispatch` also lets you start it by hand.
 | `PhotoImportManager.kt` | Gallery photo decode with `inSampleSize` downscaling to 2048 px |
 | `ReferenceWindowView.kt` | Floating reference card: canvas overview / reference photo + eyedropper |
 | `DrawingGuideOverlay.kt` | Zoom-aware 2D grid, isometric and 1-point perspective guides |
+| `TimeLapseRecorder.kt` | 720x720 JPEG keyframes, H.264 MP4 export (MediaCodec/MediaMuxer) + share |
+| `LiquifyManager.kt` | Liquify warp mode / size / strength state |
 | `UndoManager.kt` | Layer-aware GPU snapshot undo/redo (pixels, layer add, layer delete) |
 | `BrushPreviewView.kt` | Overlay: live brush-size ring + "% · px" pill, opacity percentage pill |
 | `ProSlider.kt` | Vertical Procreate slider (tapered thumb) for size and opacity |
@@ -131,6 +133,22 @@ instances (mirrored or rotated about the canvas centre) before the single instan
 draw call, so all copies render together. The guide lines are a screen-space overlay
 (`#8038BDF8`, drawn with a tiny line shader over the viewport) — they never touch the
 layer FBOs or the exported PNG.
+
+## Step 10: time-lapse + liquify
+
+**Time-Lapse** (Canvas Actions ▸ TIME-LAPSE). After every stroke, tool switch, transform
+or adjustment the renderer renders the composited artwork at 720x720 and reads it back;
+`TimeLapseRecorder` appends it as a compact JPEG (`filesDir/projects/default/timelapse/`)
+on a worker thread. **Time-Lapse Replay** plays the frames in a dialog with a scrub
+slider and Play/Pause; **Export Time-Lapse (MP4)** encodes them at 30 FPS with
+`MediaCodec` (H.264, YUV420 from the ARGB frames) + `MediaMuxer`, saves to
+`Movies/ProBrushStudio` through `MediaStore.Video.Media` and offers Share.
+
+**Liquify** (Adjustments ▸ Liquify). Clones the layer into the warp buffers and warps
+in `#version 300 es` with a displacement shader: **Push** (drag along the stroke),
+**Twirl**, **Pinch** and **Expand**, with Size and Strength sliders, Reset, Cancel and
+Apply. Each dab is a ping-pong pass; Apply keeps the warped texture (undo restores the
+original), Cancel restores the snapshot and drops the undo entry.
 
 ## Step 8: photo import, reference window, drawing guides
 
