@@ -26,6 +26,7 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.OnBackPressedCallback
 import java.io.File
 import java.io.FileOutputStream
@@ -81,6 +82,45 @@ class MainActivity : ComponentActivity() {
     private var adjustmentsPopup: PopupWindow? = null
 
     private val adjustment = AdjustmentManager()
+
+    // Step 8: photo import, reference window, drawing guides
+    private val photoImportManager by lazy { PhotoImportManager(this) }
+    private lateinit var guideOverlay: DrawingGuideOverlay
+    private lateinit var referenceWindow: ReferenceWindowView
+    private lateinit var guideBar: View
+    private lateinit var guideGridButton: TextView
+    private lateinit var guideIsoButton: TextView
+    private lateinit var guidePerspButton: TextView
+    private lateinit var guideSizeLabel: TextView
+    private lateinit var guideOpacityLabel: TextView
+    private lateinit var guideSizeSeek: SeekBar
+    private lateinit var guideOpacitySeek: SeekBar
+    private var referenceVisible = false
+    private var guideEditorOpen = false
+    private val referenceHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val guideColors = intArrayOf(
+        Color.parseColor("#FF38BDF8"), Color.WHITE, Color.parseColor("#FFFF5A5A"),
+        Color.parseColor("#FFFFD54A"), Color.parseColor("#FF5AE06E")
+    )
+    private var guideColorIndex = 0
+
+    private val referenceTick = object : Runnable {
+        override fun run() {
+            if (!referenceVisible) return
+            if (referenceWindow.mode == ReferenceWindowView.MODE_CANVAS) {
+                canvasView.requestReferenceSnapshot()
+            }
+            referenceHandler.postDelayed(this, 700L)
+        }
+    }
+
+    private val photoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) importPhoto(uri)
+    }
+
+    private val referencePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) loadReferenceImage(uri)
+    }
     private val adjustmentParams = FloatArray(11)
     private lateinit var adjustmentBar: View
     private lateinit var adjustmentTitle: TextView
@@ -170,6 +210,20 @@ class MainActivity : ComponentActivity() {
         transformBar = findViewById(R.id.transformBar)
         selectionButton = findViewById(R.id.selectionButton)
         selectionOverlay.source = canvasView
+
+        guideOverlay = findViewById(R.id.guideOverlay)
+        guideOverlay.camera = canvasView.camera
+        referenceWindow = findViewById(R.id.referenceWindow)
+        guideBar = findViewById(R.id.guideBar)
+        guideGridButton = findViewById(R.id.guideGridButton)
+        guideIsoButton = findViewById(R.id.guideIsoButton)
+        guidePerspButton = findViewById(R.id.guidePerspButton)
+        guideSizeLabel = findViewById(R.id.guideSizeLabel)
+        guideOpacityLabel = findViewById(R.id.guideOpacityLabel)
+        guideSizeSeek = findViewById(R.id.guideSizeSeek)
+        guideOpacitySeek = findViewById(R.id.guideOpacitySeek)
+        wireGuides()
+        wireReferenceWindow()
 
         adjustmentBar = findViewById(R.id.adjustmentBar)
         adjustmentTitle = findViewById(R.id.adjustmentTitle)
@@ -318,6 +372,14 @@ class MainActivity : ComponentActivity() {
 
     /** Closes whatever floating panel is open. Returns true when something was closed. */
     private fun handleBackPanel(): Boolean {
+        if (guideEditorOpen) {
+            closeGuideEditor()
+            return true
+        }
+        if (referenceVisible) {
+            closeReferenceWindow()
+            return true
+        }
         if (adjustment.active) {
             cancelAdjustment()
             return true
@@ -376,6 +438,27 @@ class MainActivity : ComponentActivity() {
             popup.dismiss()
             canvasView.resetView()
         }
+        content.findViewById<TextView>(R.id.actionInsertPhoto).setOnClickListener {
+            popup.dismiss()
+            photoPicker.launch("image/*")
+        }
+        content.findViewById<TextView>(R.id.actionReference).setOnClickListener {
+            popup.dismiss()
+            toggleReferenceWindow()
+        }
+        content.findViewById<TextView>(R.id.actionDrawingGuide).setOnClickListener {
+            popup.dismiss()
+            toggleDrawingGuide()
+        }
+        content.findViewById<TextView>(R.id.actionEditGuide).setOnClickListener {
+            popup.dismiss()
+            openGuideEditor()
+        }
+        content.findViewById<TextView>(R.id.actionReference).text =
+            (if (referenceVisible) "\u2713  " else "    ") + getString(R.string.action_reference)
+        content.findViewById<TextView>(R.id.actionDrawingGuide).text =
+            (if (guideOverlay.type != GuideType.NONE) "\u2713  " else "    ") +
+                getString(R.string.action_drawing_guide)
 
         val symmetryRows = listOf(
             R.id.symmetryOff to SymmetryMode.OFF,
@@ -680,6 +763,139 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }.start()
+    }
+
+    // =====================================================================
+    // Step 8: photo import, reference window, drawing guides
+    // =====================================================================
+
+    private fun importPhoto(uri: android.net.Uri) {
+        Thread {
+            val bitmap = photoImportManager.decodeScaled(uri)
+            runOnUiThread {
+                if (bitmap == null) {
+                    Toast.makeText(this, R.string.photo_import_failed, Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                canvasView.insertPhoto(bitmap)
+                setTool(ToolMode.SELECTION)
+                updateSelectionBars()
+            }
+        }.start()
+    }
+
+    private fun loadReferenceImage(uri: android.net.Uri) {
+        Thread {
+            val bitmap = photoImportManager.decodeScaled(uri, 1024)
+            runOnUiThread {
+                if (bitmap != null) {
+                    referenceWindow.imageBitmap = bitmap
+                    referenceWindow.mode = ReferenceWindowView.MODE_IMAGE
+                }
+            }
+        }.start()
+    }
+
+    private fun wireReferenceWindow() {
+        referenceWindow.onClose = { closeReferenceWindow() }
+        referenceWindow.onPickImage = { referencePicker.launch("image/*") }
+        referenceWindow.onColorPicked = { color ->
+            setBrushColor(color)
+            colorDisc.color = color
+            referenceWindow.invalidate()
+        }
+    }
+
+    private fun toggleReferenceWindow() {
+        if (referenceVisible) closeReferenceWindow() else openReferenceWindow()
+    }
+
+    private fun openReferenceWindow() {
+        referenceVisible = true
+        referenceWindow.visibility = View.VISIBLE
+        canvasView.requestReferenceSnapshot()
+        referenceHandler.removeCallbacks(referenceTick)
+        referenceHandler.postDelayed(referenceTick, 700L)
+    }
+
+    private fun closeReferenceWindow() {
+        referenceVisible = false
+        referenceHandler.removeCallbacks(referenceTick)
+        referenceWindow.visibility = View.GONE
+    }
+
+    private fun wireGuides() {
+        guideSizeSeek.max = 100
+        guideSizeSeek.progress = 46
+        guideOpacitySeek.max = 100
+        guideOpacitySeek.progress = 55
+        guideSizeSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                guideOverlay.gridSize = 32f + progress * 4.8f
+                updateGuideLabels()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        guideOpacitySeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                guideOverlay.opacity = (progress / 100f).coerceIn(0.05f, 1f)
+                updateGuideLabels()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        guideGridButton.setOnClickListener { setGuideType(GuideType.GRID) }
+        guideIsoButton.setOnClickListener { setGuideType(GuideType.ISOMETRIC) }
+        guidePerspButton.setOnClickListener { setGuideType(GuideType.PERSPECTIVE) }
+        findViewById<TextView>(R.id.guideDoneButton).setOnClickListener { closeGuideEditor() }
+        findViewById<TextView>(R.id.guideColorButton).setOnClickListener {
+            guideColorIndex = (guideColorIndex + 1) % guideColors.size
+            guideOverlay.color = guideColors[guideColorIndex]
+        }
+        updateGuideLabels()
+    }
+
+    private fun setGuideType(type: GuideType) {
+        guideOverlay.type = type
+        guideOverlay.editable = type == GuideType.PERSPECTIVE && guideEditorOpen
+        updateGuideLabels()
+    }
+
+    private fun updateGuideLabels() {
+        guideGridButton.isSelected = guideOverlay.type == GuideType.GRID
+        guideIsoButton.isSelected = guideOverlay.type == GuideType.ISOMETRIC
+        guidePerspButton.isSelected = guideOverlay.type == GuideType.PERSPECTIVE
+        guideSizeLabel.text = "Grid Size  " + guideOverlay.gridSize.roundToInt() + " px"
+        guideOpacityLabel.text = "Opacity  " + (guideOverlay.opacity * 100f).roundToInt() + "%"
+    }
+
+    private fun toggleDrawingGuide() {
+        if (guideOverlay.type == GuideType.NONE) {
+            guideOverlay.type = GuideType.GRID
+        } else {
+            guideOverlay.type = GuideType.NONE
+            closeGuideEditor()
+        }
+        guideOverlay.invalidate()
+    }
+
+    private fun openGuideEditor() {
+        guideEditorOpen = true
+        guideBar.visibility = View.VISIBLE
+        if (guideOverlay.type == GuideType.NONE) guideOverlay.type = GuideType.GRID
+        guideOverlay.editable = guideOverlay.type == GuideType.PERSPECTIVE
+        canvasView.inputLocked = true
+        updateGuideLabels()
+    }
+
+    private fun closeGuideEditor() {
+        guideEditorOpen = false
+        guideBar.visibility = View.GONE
+        guideOverlay.editable = false
+        canvasView.inputLocked = false
     }
 
     // =====================================================================

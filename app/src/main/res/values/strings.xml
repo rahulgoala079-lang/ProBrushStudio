@@ -20,6 +20,16 @@
     <string name="export_share">Share</string>
     <string name="export_failed">Export failed</string>
     <string name="action_reset_view">Reset View</string>
+    <string name="action_insert_photo">Insert a Photo</string>
+    <string name="action_reference">Reference</string>
+    <string name="action_drawing_guide">Drawing Guide</string>
+    <string name="action_edit_guide">Edit Drawing Guide</string>
+    <string name="guide_grid">2D Grid</string>
+    <string name="guide_iso">Isometric</string>
+    <string name="guide_persp">Perspective</string>
+    <string name="guide_done">\u2713</string>
+    <string name="guide_color">Color</string>
+    <string name="photo_import_failed">Could not open that photo</string>
     <string name="label_symmetry">SYMMETRY</string>
     <string name="symmetry_off">Off</string>
     <string name="symmetry_vertical">Vertical Mirror</string>

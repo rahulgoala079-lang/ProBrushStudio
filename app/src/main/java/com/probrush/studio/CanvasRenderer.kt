@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
+import android.opengl.GLUtils
 import android.opengl.Matrix
 import android.util.Log
 import java.nio.ByteBuffer
@@ -45,6 +46,7 @@ class CanvasRenderer(
 
         /** Checkerboard cells across the canvas. */
         private const val CHECKER_CELLS = 32f
+        private const val REF_SIZE = 256
 
         /** Soft drop-shadow margin around the canvas, in canvas pixels. */
         private const val SHADOW_MARGIN = 60f
@@ -586,6 +588,16 @@ void main() {
     private var uAdjBalance = -1
     private var adjActive = false
 
+    // ---- reference window snapshot / photo import -------------------------------
+    private var refFbo = 0
+    private var refTex = 0
+    private var refScratch: ByteBuffer? = null
+    private val photoMatrix = FloatArray(16)
+    private val photoMvp = FloatArray(16)
+
+    /** Called on the GL thread with a 256x256 overview of the composited artwork. */
+    var onReferenceBitmap: ((Bitmap) -> Unit)? = null
+
     // multi-pass blur / bloom targets
     private var blurFboA = 0
     private var blurTexA = 0
@@ -722,6 +734,7 @@ void main() {
         createSelectionTargets()
         createAdjustmentTarget()
         createBlurTargets()
+        createReferenceTarget()
 
         layers.initialize()
         undoManager = UndoManager(layers, CANVAS_SIZE, CANVAS_SIZE)
@@ -1134,7 +1147,7 @@ void main() {
         lineVbo = 0
         polyVbo = 0
 
-        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex[0], carryTex[1], selMaskTex, selTex, adjSourceTex, blurTexA, blurTexB)
+        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex[0], carryTex[1], selMaskTex, selTex, adjSourceTex, blurTexA, blurTexB, refTex)
         for (t in textures) {
             if (t != 0) GLES30.glDeleteTextures(1, intArrayOf(t), 0)
         }
@@ -1150,7 +1163,7 @@ void main() {
         carryIndex = 0
         compositeTex = 0
 
-        val fbos = intArrayOf(compFboA, compFboB, thumbFbo, carryFbo[0], carryFbo[1], selMaskFbo, selFbo, adjSourceFbo, blurFboA, blurFboB)
+        val fbos = intArrayOf(compFboA, compFboB, thumbFbo, carryFbo[0], carryFbo[1], selMaskFbo, selFbo, adjSourceFbo, blurFboA, blurFboB, refFbo)
         for (f in fbos) {
             if (f != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(f), 0)
         }
@@ -1169,6 +1182,8 @@ void main() {
         blurFboB = 0
         blurTexA = 0
         blurTexB = 0
+        refFbo = 0
+        refTex = 0
         adjActive = false
         if (selStencilRb != 0) {
             GLES30.glDeleteRenderbuffers(1, intArrayOf(selStencilRb), 0)
@@ -2500,6 +2515,116 @@ void main() {
     }
 
     val isAdjusting: Boolean get() = adjActive
+
+    // =====================================================================
+    // Photo import + reference overview
+    // =====================================================================
+
+    /** Small 256x256 target used for the live reference-window overview. */
+    private fun createReferenceTarget() {
+        val ids = IntArray(1)
+        GLES30.glGenTextures(1, ids, 0)
+        refTex = ids[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, refTex)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, REF_SIZE, REF_SIZE, 0,
+            GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null
+        )
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+
+        GLES30.glGenFramebuffers(1, ids, 0)
+        refFbo = ids[0]
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, refFbo)
+        GLES30.glFramebufferTexture2D(
+            GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+            GLES30.GL_TEXTURE_2D, refTex, 0
+        )
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        refScratch = ByteBuffer.allocateDirect(REF_SIZE * REF_SIZE * 4)
+            .order(ByteOrder.nativeOrder())
+    }
+
+    /**
+     * "Insert a Photo": adds a new layer above the active one and draws [bitmap] into it
+     * inside the canvas rect (x0, y0, w, h) — already aspect-fitted by the caller.
+     */
+    fun insertPhotoLayer(bitmap: Bitmap, x0: Float, y0: Float, w: Float, h: Float) {
+        drawPendingDabs()
+        val layer = layers.createLayerAboveActive()
+        undoManager?.pushLayerAdded(layer.id, layers.indexOf(layer.id))
+
+        val ids = IntArray(1)
+        GLES30.glGenTextures(1, ids, 0)
+        val tex = ids[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, layer.fbo)
+        GLES30.glViewport(0, 0, CANVAS_SIZE, CANVAS_SIZE)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+
+        Matrix.setIdentityM(photoMatrix, 0)
+        Matrix.translateM(photoMatrix, 0, x0, y0, 0f)
+        Matrix.scaleM(photoMatrix, 0, w, h, 1f)
+        Matrix.multiplyMM(photoMvp, 0, canvasOrtho, 0, photoMatrix, 0)
+
+        GLES30.glUseProgram(quadProgram)
+        GLES30.glUniformMatrix4fv(uQuadMatrix, 1, false, photoMvp, 0)
+        GLES30.glUniform2f(uQuadSize, 1f, 1f)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
+        GLES30.glUniform1i(uQuadSampler, 0)
+        drawUnitQuad()
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glDeleteTextures(1, intArrayOf(tex), 0)
+        compositeDirty = true
+        notifyLayers()
+        notifyHistory()
+    }
+
+    /** Renders the composited artwork into a 256x256 bitmap for the reference window. */
+    fun requestReferenceSnapshot() {
+        if (refFbo == 0 || compositeTex == 0 || quadProgram == 0) return
+        val scratch = refScratch ?: return
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, refFbo)
+        GLES30.glViewport(0, 0, REF_SIZE, REF_SIZE)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        GLES30.glUseProgram(quadProgram)
+        GLES30.glUniformMatrix4fv(uQuadMatrix, 1, false, unitToNdc, 0)
+        GLES30.glUniform2f(uQuadSize, 1f, 1f)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, compositeTex)
+        GLES30.glUniform1i(uQuadSampler, 0)
+        drawUnitQuad()
+
+        scratch.clear()
+        GLES30.glReadPixels(0, 0, REF_SIZE, REF_SIZE, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, scratch)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+
+        val pixels = IntArray(REF_SIZE * REF_SIZE)
+        for (i in pixels.indices) {
+            val o = i * 4
+            val r = scratch.get(o).toInt() and 0xFF
+            val g = scratch.get(o + 1).toInt() and 0xFF
+            val b = scratch.get(o + 2).toInt() and 0xFF
+            val a = scratch.get(o + 3).toInt() and 0xFF
+            pixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+        }
+        val bitmap = Bitmap.createBitmap(REF_SIZE, REF_SIZE, Bitmap.Config.ARGB_8888)
+        bitmap.setPixels(pixels, 0, REF_SIZE, 0, 0, REF_SIZE, REF_SIZE)
+        onReferenceBitmap?.invoke(bitmap)
+    }
 
     // =====================================================================
     // Screen rendering

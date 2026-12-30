@@ -26,6 +26,17 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <com.probrush.studio.DrawingGuideOverlay
+        android:id="@+id/guideOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <com.probrush.studio.ReferenceWindowView
+        android:id="@+id/referenceWindow"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
     <!-- Edge-to-edge translucent obsidian toolbar: 44dp, never overlaps (scrolls if narrow) -->
     <HorizontalScrollView
         android:id="@+id/topBar"
@@ -375,6 +386,101 @@
                 android:id="@+id/adjustmentApply"
                 style="@style/TopButton"
                 android:text="@string/transform_apply" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Bottom drawing-guide editor bar -->
+    <LinearLayout
+        android:id="@+id/guideBar"
+        android:layout_width="310dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="18dp"
+        android:background="@drawable/bg_popover"
+        android:orientation="vertical"
+        android:paddingLeft="12dp"
+        android:paddingTop="10dp"
+        android:paddingRight="12dp"
+        android:paddingBottom="8dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/guideGridButton"
+                style="@style/TopButton"
+                android:text="@string/guide_grid" />
+
+            <TextView
+                android:id="@+id/guideIsoButton"
+                style="@style/TopButton"
+                android:text="@string/guide_iso" />
+
+            <TextView
+                android:id="@+id/guidePerspButton"
+                style="@style/TopButton"
+                android:text="@string/guide_persp" />
+
+            <TextView
+                android:id="@+id/guideDoneButton"
+                style="@style/TopButton"
+                android:text="@string/guide_done" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/guideSizeLabel"
+                android:layout_width="118dp"
+                android:layout_height="wrap_content"
+                android:textColor="@color/text_dim"
+                android:textSize="10sp" />
+
+            <SeekBar
+                android:id="@+id/guideSizeSeek"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/guideOpacityLabel"
+                android:layout_width="118dp"
+                android:layout_height="wrap_content"
+                android:textColor="@color/text_dim"
+                android:textSize="10sp" />
+
+            <SeekBar
+                android:id="@+id/guideOpacitySeek"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/guideColorButton"
+                style="@style/TopButton"
+                android:text="@string/guide_color" />
         </LinearLayout>
     </LinearLayout>
 

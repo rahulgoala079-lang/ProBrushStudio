@@ -241,6 +241,9 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     /** Selection state (polygon, bounds, live transform). */
     val selection = SelectionManager()
 
+    /** Fired on the UI thread with a fresh 256x256 overview of the artwork. */
+    var onReferenceBitmap: ((Bitmap) -> Unit)? = null
+
     var draftPoints = FloatArray(0)
     var draftCount = 0
     var draftIsRect = false
@@ -332,6 +335,9 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         }
         renderer.onThumbnail = { layerId, bitmap ->
             post { onThumbnail?.invoke(layerId, bitmap) }
+        }
+        renderer.onReferenceBitmap = { bitmap ->
+            post { onReferenceBitmap?.invoke(bitmap) }
         }
         renderer.onColorPicked = { color ->
             post { onColorPicked?.invoke(color) }
@@ -706,6 +712,32 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
             requestRender()
         }
         requestRender()
+    }
+
+    /**
+     * "Insert a Photo": adds the bitmap as a new layer, aspect-fitted and centred, then
+     * lifts it into the floating selection so the transform box is immediately active.
+     */
+    fun insertPhoto(bitmap: Bitmap) {
+        val bw = bitmap.width.toFloat()
+        val bh = bitmap.height.toFloat()
+        if (bw <= 0f || bh <= 0f) return
+        val size = Camera2D.CANVAS_SIZE.toFloat()
+        val fit = min(size / bw, size / bh)
+        val w = bw * fit
+        val h = bh * fit
+        val x0 = (size - w) * 0.5f
+        val y0 = (size - h) * 0.5f
+        queueEvent { renderer.insertPhotoLayer(bitmap, x0, y0, w, h) }
+        selection.setRect(x0, y0, x0 + w, y0 + h)
+        liftSelection()
+        onSelectionChanged?.invoke()
+        requestRender()
+    }
+
+    /** Asks the renderer for a fresh overview bitmap for the reference window. */
+    fun requestReferenceSnapshot() {
+        queueEvent { renderer.requestReferenceSnapshot() }
     }
 
     /** Switches the active tool on the GL thread (Brush / Smudge / Eraser). */

@@ -22,6 +22,26 @@
         style="@style/PopoverRow"
         android:text="@string/action_reset_view" />
 
+    <TextView
+        android:id="@+id/actionInsertPhoto"
+        style="@style/PopoverRow"
+        android:text="@string/action_insert_photo" />
+
+    <TextView
+        android:id="@+id/actionReference"
+        style="@style/PopoverRow"
+        android:text="@string/action_reference" />
+
+    <TextView
+        android:id="@+id/actionDrawingGuide"
+        style="@style/PopoverRow"
+        android:text="@string/action_drawing_guide" />
+
+    <TextView
+        android:id="@+id/actionEditGuide"
+        style="@style/PopoverRow"
+        android:text="@string/action_edit_guide" />
+
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"
