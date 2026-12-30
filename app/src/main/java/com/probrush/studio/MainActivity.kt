@@ -20,7 +20,6 @@ import android.widget.CheckBox
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
-import android.widget.PopupMenu
 import android.widget.PopupWindow
 import android.widget.SeekBar
 import android.widget.Spinner
@@ -44,7 +43,8 @@ class MainActivity : Activity() {
 
     private lateinit var canvasView: CanvasGLSurfaceView
     private lateinit var previewView: BrushPreviewView
-    private lateinit var loupeView: LoupeView
+    private lateinit var eyedropper: EyedropperOverlayView
+    private lateinit var exportManager: ExportManager
     private lateinit var topBar: View
     private lateinit var sideBar: View
     private lateinit var toastPill: TextView
@@ -90,7 +90,8 @@ class MainActivity : Activity() {
 
         canvasView = findViewById(R.id.canvasView)
         previewView = findViewById(R.id.brushPreview)
-        loupeView = findViewById(R.id.loupeView)
+        eyedropper = findViewById(R.id.eyedropperOverlay)
+        exportManager = ExportManager(this)
         topBar = findViewById(R.id.topBar)
         sideBar = findViewById(R.id.sideBar)
         toastPill = findViewById(R.id.toastPill)
@@ -157,7 +158,7 @@ class MainActivity : Activity() {
     private fun wireToolbar() {
         canvasActionsButton.setOnClickListener { view ->
             tick(view)
-            showCanvasActionsMenu(view)
+            showCanvasActionsPopover()
         }
 
         adjustmentsButton.setOnClickListener { view ->
@@ -184,19 +185,18 @@ class MainActivity : Activity() {
 
         brushLibraryButton.setOnClickListener { view ->
             tick(view)
+            setTool(ToolMode.BRUSH)
             showBrushLibraryPopover()
         }
 
         smudgeButton.setOnClickListener { view ->
             tick(view)
-            showInfoDialog(R.string.action_smudge, R.string.smudge_placeholder)
+            setTool(ToolMode.SMUDGE)
         }
 
         eraserButton.setOnClickListener { view ->
             tick(view)
-            val next = !canvasView.brush.eraser
-            canvasView.brush.eraser = next
-            eraserButton.isSelected = next
+            setTool(if (canvasView.brush.tool == ToolMode.ERASER) ToolMode.BRUSH else ToolMode.ERASER)
         }
 
         layersButton.setOnClickListener { view ->
@@ -215,20 +215,38 @@ class MainActivity : Activity() {
         canvasView.onHistoryChanged = { canUndo, canRedo -> setHistoryState(canUndo, canRedo) }
     }
 
-    private fun showCanvasActionsMenu(anchor: View) {
-        val menu = PopupMenu(this, anchor)
-        menu.menu.add(0, 1, 0, R.string.action_clear)
-        menu.menu.add(0, 2, 1, R.string.action_export_png)
-        menu.menu.add(0, 3, 2, R.string.action_reset_view)
-        menu.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                1 -> canvasView.clearCanvas()
-                2 -> exportPng()
-                3 -> canvasView.resetView()
-            }
-            true
+    /** Highlights the active tool (Brush / Smudge / Eraser) on the toolbar. */
+    private fun setTool(tool: ToolMode) {
+        canvasView.brush.tool = tool
+        brushLibraryButton.isSelected = tool == ToolMode.BRUSH
+        smudgeButton.isSelected = tool == ToolMode.SMUDGE
+        eraserButton.isSelected = tool == ToolMode.ERASER
+    }
+
+    /** Wrench popover: Export PNG, Export Transparent PNG, Reset Canvas View. */
+    private fun showCanvasActionsPopover() {
+        val content = layoutInflater.inflate(R.layout.popover_canvas_actions, null)
+        val density = resources.displayMetrics.density
+        val popupWidth = (252f * density).toInt()
+        val popup = PopupWindow(content, popupWidth, ViewGroup.LayoutParams.WRAP_CONTENT, true)
+        popup.isOutsideTouchable = true
+        popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        popup.elevation = 14f * density
+
+        content.findViewById<TextView>(R.id.actionExportPng).setOnClickListener {
+            popup.dismiss()
+            canvasView.requestExport(false)
         }
-        menu.show()
+        content.findViewById<TextView>(R.id.actionExportTransparent).setOnClickListener {
+            popup.dismiss()
+            canvasView.requestExport(true)
+        }
+        content.findViewById<TextView>(R.id.actionResetView).setOnClickListener {
+            popup.dismiss()
+            canvasView.resetView()
+        }
+
+        popup.showAsDropDown(canvasActionsButton, 0, (6f * density).toInt())
     }
 
     private fun showInfoDialog(titleRes: Int, messageRes: Int) {
@@ -292,8 +310,8 @@ class MainActivity : Activity() {
             val next = !canvasView.eyedropperMode
             canvasView.eyedropperMode = next
             eyedropperButton.isSelected = next
-            loupeView.previousColor = canvasView.brush.color
-            loupeView.newColor = canvasView.brush.color
+            eyedropper.previousColor = canvasView.brush.color
+            eyedropper.sampledColor = canvasView.brush.color
         }
 
         // Apply the initial values.
@@ -428,20 +446,23 @@ class MainActivity : Activity() {
 
         canvasView.onColorPicked = { color ->
             lastPickedColor = color
-            loupeView.newColor = color
+            eyedropper.sampledColor = color
+        }
+        canvasView.onLoupePatch = { patch -> eyedropper.setPatch(patch) }
+        canvasView.onEyedropperStart = {
+            eyedropper.previousColor = canvasView.brush.color
+            eyedropper.sampledColor = canvasView.brush.color
         }
 
         canvasView.onQuickHistory = { isUndo ->
             showToastPill(getString(if (isUndo) R.string.action_undo else R.string.action_redo))
         }
-        canvasView.onEyedropperMove = { x, y ->
-            val offset = -110f * resources.displayMetrics.density
-            loupeView.show(x, y + offset)
-        }
+        canvasView.onEyedropperMove = { x, y -> eyedropper.show(x, y) }
         canvasView.onEyedropperFinished = {
-            loupeView.hide()
+            eyedropper.dismiss()
             eyedropperButton.isSelected = false
             setBrushColor(lastPickedColor)
+            toastPill.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         }
 
         canvasView.onExportReady = { bitmap -> savePng(bitmap) }
@@ -477,30 +498,23 @@ class MainActivity : Activity() {
     // PNG export
     // =====================================================================
 
-    private fun exportPng() {
-        canvasView.requestExport()
-    }
-
     private fun savePng(bitmap: Bitmap) {
         Thread {
             val name = "ProBrush-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".png"
-            val dir = File(getExternalFilesDir(null), "exports")
-            dir.mkdirs()
-            val file = File(dir, name)
-            val ok = try {
-                FileOutputStream(file).use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-                }
-            } catch (e: Exception) {
-                false
-            }
+            val uri = exportManager.savePng(bitmap, name)
             runOnUiThread {
-                val message = if (ok) {
-                    getString(R.string.export_done, file.absolutePath)
-                } else {
-                    getString(R.string.export_failed, file.absolutePath)
+                if (uri == null) {
+                    Toast.makeText(this, R.string.export_failed, Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
                 }
-                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                Toast.makeText(this, R.string.export_saved, Toast.LENGTH_SHORT).show()
+                if (uri.scheme == "content") {
+                    AlertDialog.Builder(this)
+                        .setTitle(R.string.export_saved)
+                        .setPositiveButton(R.string.export_share) { _, _ -> exportManager.share(uri) }
+                        .setNegativeButton(R.string.dialog_close, null)
+                        .show()
+                }
             }
         }.start()
     }

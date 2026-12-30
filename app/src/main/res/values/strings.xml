@@ -13,7 +13,12 @@
     <string name="action_brush_library">Brush library</string>
     <string name="action_smudge">Smudge</string>
     <string name="action_eyedropper">Eyedropper</string>
-    <string name="action_export_png">Export PNG</string>
+    <string name="action_export_png">Export PNG (with Background)</string>
+    <string name="action_export_transparent">Export Transparent PNG</string>
+    <string name="share_png">Share PNG</string>
+    <string name="export_saved">Saved to Pictures/ProBrushStudio</string>
+    <string name="export_share">Share</string>
+    <string name="export_failed">Export failed</string>
     <string name="action_reset_view">Reset View</string>
 
     <string name="label_size">SIZE</string>

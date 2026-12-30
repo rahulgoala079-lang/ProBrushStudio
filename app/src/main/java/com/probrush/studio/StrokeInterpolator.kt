@@ -13,6 +13,13 @@ import kotlin.random.Random
  */
 class StrokePoint(val x: Float, val y: Float, val pressure: Float)
 
+/** The active painting tool. */
+enum class ToolMode {
+    BRUSH,
+    SMUDGE,
+    ERASER
+}
+
 /**
  * Live brush parameters. Written on the UI thread by the HUD and read on the GL
  * thread by the renderer, so every field is volatile.
@@ -66,8 +73,8 @@ class BrushSettings {
     /** Whether the pressure (stylus or velocity) modulates size and alpha. */
     @Volatile var pressureEnabled: Boolean = true
 
-    /** When true dabs erase instead of paint. */
-    @Volatile var eraser: Boolean = false
+    /** Active tool: paint, smudge (drag colour along the stroke) or erase. */
+    @Volatile var tool: ToolMode = ToolMode.BRUSH
 
     /** ARGB colour of the brush. */
     @Volatile var color: Int = Color.BLACK
@@ -364,8 +371,13 @@ class StrokeInterpolator(private val settings: BrushSettings) {
 
         val pressureScale = 1f - settings.pressureSize.coerceIn(0f, 1f) * (1f - p)
         val radius = 0.5f * size * scale * pressureScale
-        val alpha = (settings.opacity * settings.flow *
-            (1f - settings.pressureOpacity.coerceIn(0f, 1f) * (1f - p))).coerceIn(0f, 1f)
+        val alpha = if (settings.tool == ToolMode.SMUDGE) {
+            // In Smudge mode the opacity slider is the smudge "pull" strength.
+            (settings.opacity * (0.6f + 0.4f * p)).coerceIn(0f, 1f)
+        } else {
+            (settings.opacity * settings.flow *
+                (1f - settings.pressureOpacity.coerceIn(0f, 1f) * (1f - p))).coerceIn(0f, 1f)
+        }
 
         // Scatter: random offset of the dab.
         val jr = radius * settings.scatter.coerceIn(0f, 1f)

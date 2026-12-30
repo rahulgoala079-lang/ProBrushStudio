@@ -52,6 +52,12 @@ class CanvasRenderer(
         /** Layer thumbnail edge in pixels. */
         const val THUMB_SIZE = 96
 
+        /** Edge of the smudge carry buffer (the patch dragged along the stroke). */
+        private const val CARRY_SIZE = 256
+
+        /** Edge of the magnified patch the eyedropper loupe shows, in canvas pixels. */
+        private const val PATCH_SIZE = 16
+
         /** Most paint layers (the background layer is extra). */
         const val MAX_LAYERS = 16
 
@@ -166,6 +172,43 @@ void main() {
 }
 """
 
+        // ---- GPU smudge: pickup the patch under the previous dab --------------
+        private const val PICKUP_FRAGMENT_SHADER = """#version 300 es
+precision mediump float;
+in vec2 vUv;
+uniform sampler2D uLayer;
+uniform sampler2D uBrushTex;
+uniform vec2 uCenter;
+uniform float uRadius;
+uniform float uCanvas;
+out vec4 fragColor;
+void main() {
+    vec2 local = vUv * 2.0 - 1.0;
+    vec2 canvasPos = uCenter + local * uRadius;
+    vec4 c = texture(uLayer, canvasPos / uCanvas);
+    float mask = texture(uBrushTex, vUv).r;
+    fragColor = c * mask;
+}
+"""
+
+        // ---- GPU smudge: drag the carried patch onto the layer ----------------
+        private const val SMUDGE_FRAGMENT_SHADER = """#version 300 es
+precision mediump float;
+in vec2 vLocal;
+in float vAlpha;
+in float vSeed;
+uniform sampler2D uBrushTex;
+uniform sampler2D uCarry;
+out vec4 fragColor;
+void main() {
+    vec2 uv = vLocal * 0.5 + 0.5;
+    float mask = texture(uBrushTex, uv).r;
+    vec4 carry = texture(uCarry, uv);
+    float a = clamp(mask * vAlpha, 0.0, 1.0);
+    fragColor = vec4(carry.rgb * a, carry.a * a);
+}
+"""
+
         // ---- layer compositor: premultiplied blend modes ----------------------
         private const val BLEND_FRAGMENT_SHADER = """#version 300 es
 precision mediump float;
@@ -234,6 +277,9 @@ void main() {
     /** Called on the GL thread with the colour picked by the eyedropper. */
     var onColorPicked: ((Int) -> Unit)? = null
 
+    /** Called on the GL thread with a magnified patch around the eyedropper point. */
+    var onLoupePatch: ((Bitmap) -> Unit)? = null
+
     /** Called on the GL thread with the full-resolution composite for PNG export. */
     var onExportReady: ((Bitmap) -> Unit)? = null
 
@@ -262,6 +308,8 @@ void main() {
     private var checkerProgram = 0
     private var shadowProgram = 0
     private var blendProgram = 0
+    private var smudgeProgram = 0
+    private var pickupProgram = 0
 
     private var uBrushViewProj = -1
     private var uBrushColor = -1
@@ -291,6 +339,18 @@ void main() {
     private var uBlendOpacity = -1
     private var uBlendClip = -1
 
+    private var uSmudgeViewProj = -1
+    private var uSmudgeBrush = -1
+    private var uSmudgeCarry = -1
+
+    private var uPickupMatrix = -1
+    private var uPickupSize = -1
+    private var uPickupLayer = -1
+    private var uPickupBrush = -1
+    private var uPickupCenter = -1
+    private var uPickupRadius = -1
+    private var uPickupCanvas = -1
+
     private var quadVbo = 0        // unit quad, [0,1]^2
     private var brushQuadVbo = 0   // dab quad, [-1,1]^2
     private var instanceVbo = 0    // dab instances
@@ -302,7 +362,11 @@ void main() {
     private var appliedTextureKind = -1
     private var appliedHardness = -1f
 
-    private var strokeEraser = false
+    private var strokeMode = ToolMode.BRUSH
+
+    /** Small FBO/texture the smudge tool drags along the stroke. */
+    private var carryFbo = 0
+    private var carryTex = 0
     private var strokeAlphaLock = false
 
     private var compositeDirty = true
@@ -318,6 +382,10 @@ void main() {
 
     private val pickScratch: ByteBuffer = ByteBuffer
         .allocateDirect(4)
+        .order(ByteOrder.nativeOrder())
+
+    private val patchScratch: ByteBuffer = ByteBuffer
+        .allocateDirect(PATCH_SIZE * PATCH_SIZE * 4)
         .order(ByteOrder.nativeOrder())
 
     private val thumbScratch: ByteBuffer = ByteBuffer
@@ -370,6 +438,7 @@ void main() {
         createBrushTexture()
         createCompositeTargets()
         createThumbnailTarget()
+        createCarryTarget()
 
         layers.initialize()
         undoManager = UndoManager(layers, CANVAS_SIZE, CANVAS_SIZE)
@@ -427,7 +496,7 @@ void main() {
         }
 
         val target = layers.activeLayer ?: return
-        strokeEraser = brush.eraser
+        strokeMode = brush.tool
         strokeAlphaLock = target.alphaLock
         notifyHistory()
     }
@@ -632,7 +701,8 @@ void main() {
 
     /**
      * Eyedropper: reads the composited pixel at a canvas position and reports the
-     * un-premultiplied colour through [onColorPicked].
+     * un-premultiplied colour through [onColorPicked], plus a small magnified patch
+     * around the point for the loupe centre ([onLoupePatch]).
      */
     fun pickColor(canvasX: Float, canvasY: Float) {
         if (compositeFbo == 0) return
@@ -640,8 +710,17 @@ void main() {
         val y = canvasY.toInt().coerceIn(0, CANVAS_SIZE - 1)
 
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, compositeFbo)
+
         pickScratch.clear()
         GLES30.glReadPixels(x, y, 1, 1, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pickScratch)
+
+        val patchX = (x - PATCH_SIZE / 2).coerceIn(0, CANVAS_SIZE - PATCH_SIZE)
+        val patchY = (y - PATCH_SIZE / 2).coerceIn(0, CANVAS_SIZE - PATCH_SIZE)
+        patchScratch.clear()
+        GLES30.glReadPixels(
+            patchX, patchY, PATCH_SIZE, PATCH_SIZE,
+            GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, patchScratch
+        )
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
 
         val r = pickScratch.get(0).toInt() and 0xFF
@@ -660,11 +739,38 @@ void main() {
             )
         }
         onColorPicked?.invoke(color)
+
+        val count = PATCH_SIZE * PATCH_SIZE
+        val pixels = IntArray(count)
+        for (i in 0 until count) {
+            val o = i * 4
+            val pr = patchScratch.get(o).toInt() and 0xFF
+            val pg = patchScratch.get(o + 1).toInt() and 0xFF
+            val pb = patchScratch.get(o + 2).toInt() and 0xFF
+            val pa = patchScratch.get(o + 3).toInt() and 0xFF
+            pixels[i] = (pa shl 24) or (pr shl 16) or (pg shl 8) or pb
+        }
+        val patch = Bitmap.createBitmap(PATCH_SIZE, PATCH_SIZE, Bitmap.Config.ARGB_8888)
+        patch.setPixels(pixels, 0, PATCH_SIZE, 0, 0, PATCH_SIZE, PATCH_SIZE)
+        onLoupePatch?.invoke(patch)
     }
 
-    /** Reads the composited canvas back as a full-resolution bitmap (PNG export). */
-    fun exportBitmap() {
+    /**
+     * Reads the composited canvas back as a full-resolution bitmap (PNG export).
+     * With [transparent] the Background layer is hidden for the readback, so the
+     * exported PNG carries true alpha. Row 0 of the composite FBO is the top of the
+     * canvas, which is exactly the row order a Bitmap expects.
+     */
+    fun exportBitmap(transparent: Boolean) {
         if (compositeFbo == 0) return
+
+        val bg = layers.findById(LayerManager.BACKGROUND_ID)
+        val restoreBackground = transparent && bg != null && bg.isVisible
+        if (restoreBackground && bg != null) {
+            bg.isVisible = false
+            compositeLayers()
+        }
+
         val n = CANVAS_SIZE * CANVAS_SIZE
         val buffer = ByteBuffer.allocateDirect(n * 4).order(ByteOrder.nativeOrder())
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, compositeFbo)
@@ -685,6 +791,13 @@ void main() {
         }
         val bitmap = Bitmap.createBitmap(CANVAS_SIZE, CANVAS_SIZE, Bitmap.Config.ARGB_8888)
         bitmap.setPixels(pixels, 0, CANVAS_SIZE, 0, 0, CANVAS_SIZE, CANVAS_SIZE)
+
+        if (restoreBackground && bg != null) {
+            bg.isVisible = true
+            compositeLayers()
+        }
+        compositeDirty = false
+
         onExportReady?.invoke(bitmap)
     }
 
@@ -697,7 +810,7 @@ void main() {
         }
         layers.release()
 
-        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, blendProgram, shadowProgram)) {
+        for (p in intArrayOf(brushProgram, quadProgram, checkerProgram, blendProgram, shadowProgram, smudgeProgram, pickupProgram)) {
             if (p != 0) GLES30.glDeleteProgram(p)
         }
         brushProgram = 0
@@ -705,6 +818,8 @@ void main() {
         checkerProgram = 0
         blendProgram = 0
         shadowProgram = 0
+        smudgeProgram = 0
+        pickupProgram = 0
 
         val buffers = intArrayOf(quadVbo, brushQuadVbo, instanceVbo)
         for (b in buffers) {
@@ -714,7 +829,7 @@ void main() {
         brushQuadVbo = 0
         instanceVbo = 0
 
-        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex)
+        val textures = intArrayOf(brushTex, compTexA, compTexB, thumbTex, carryTex)
         for (t in textures) {
             if (t != 0) GLES30.glDeleteTextures(1, intArrayOf(t), 0)
         }
@@ -725,15 +840,17 @@ void main() {
         compTexA = 0
         compTexB = 0
         thumbTex = 0
+        carryTex = 0
         compositeTex = 0
 
-        val fbos = intArrayOf(compFboA, compFboB, thumbFbo)
+        val fbos = intArrayOf(compFboA, compFboB, thumbFbo, carryFbo)
         for (f in fbos) {
             if (f != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(f), 0)
         }
         compFboA = 0
         compFboB = 0
         thumbFbo = 0
+        carryFbo = 0
 
         pendingCount = 0
         compositeDirty = true
@@ -762,6 +879,8 @@ void main() {
         checkerProgram = linkProgram(QUAD_VERTEX_SHADER, CHECKER_FRAGMENT_SHADER)
         shadowProgram = linkProgram(QUAD_VERTEX_SHADER, SHADOW_FRAGMENT_SHADER)
         blendProgram = linkProgram(QUAD_VERTEX_SHADER, BLEND_FRAGMENT_SHADER)
+        smudgeProgram = linkProgram(BRUSH_VERTEX_SHADER, SMUDGE_FRAGMENT_SHADER)
+        pickupProgram = linkProgram(QUAD_VERTEX_SHADER, PICKUP_FRAGMENT_SHADER)
 
         if (brushProgram != 0) {
             uBrushViewProj = GLES30.glGetUniformLocation(brushProgram, "uViewProj")
@@ -795,6 +914,20 @@ void main() {
             uBlendMode = GLES30.glGetUniformLocation(blendProgram, "uMode")
             uBlendOpacity = GLES30.glGetUniformLocation(blendProgram, "uOpacity")
             uBlendClip = GLES30.glGetUniformLocation(blendProgram, "uUseClip")
+        }
+        if (smudgeProgram != 0) {
+            uSmudgeViewProj = GLES30.glGetUniformLocation(smudgeProgram, "uViewProj")
+            uSmudgeBrush = GLES30.glGetUniformLocation(smudgeProgram, "uBrushTex")
+            uSmudgeCarry = GLES30.glGetUniformLocation(smudgeProgram, "uCarry")
+        }
+        if (pickupProgram != 0) {
+            uPickupMatrix = GLES30.glGetUniformLocation(pickupProgram, "uMatrix")
+            uPickupSize = GLES30.glGetUniformLocation(pickupProgram, "uSize")
+            uPickupLayer = GLES30.glGetUniformLocation(pickupProgram, "uLayer")
+            uPickupBrush = GLES30.glGetUniformLocation(pickupProgram, "uBrushTex")
+            uPickupCenter = GLES30.glGetUniformLocation(pickupProgram, "uCenter")
+            uPickupRadius = GLES30.glGetUniformLocation(pickupProgram, "uRadius")
+            uPickupCanvas = GLES30.glGetUniformLocation(pickupProgram, "uCanvas")
         }
     }
 
@@ -951,6 +1084,35 @@ void main() {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
     }
 
+    /** Small FBO/texture the smudge tool carries along the stroke. */
+    private fun createCarryTarget() {
+        val ids = IntArray(1)
+        GLES30.glGenTextures(1, ids, 0)
+        carryTex = ids[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, carryTex)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, CARRY_SIZE, CARRY_SIZE, 0,
+            GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null
+        )
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+
+        GLES30.glGenFramebuffers(1, ids, 0)
+        carryFbo = ids[0]
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, carryFbo)
+        GLES30.glFramebufferTexture2D(
+            GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+            GLES30.GL_TEXTURE_2D, carryTex, 0
+        )
+        val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+        if (status != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            Log.e(TAG, "Smudge carry FBO not complete: 0x" + Integer.toHexString(status))
+        }
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+    }
+
     /** Creates the 256x256 stamp texture and fills it with the current brush's stamp. */
     private fun createBrushTexture() {
         val ids = IntArray(1)
@@ -993,13 +1155,20 @@ void main() {
             return
         }
 
+        if (strokeMode == ToolMode.SMUDGE) {
+            drawSmudgeDabs(layer)
+            pendingCount = 0
+            compositeDirty = true
+            return
+        }
+
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, layer.fbo)
         GLES30.glViewport(0, 0, CANVAS_SIZE, CANVAS_SIZE)
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
         GLES30.glEnable(GLES30.GL_BLEND)
 
         when {
-            strokeEraser -> {
+            strokeMode == ToolMode.ERASER -> {
                 // Destination-out: dst = dst * (1 - src.a)
                 GLES30.glBlendFuncSeparate(
                     GLES30.GL_ZERO, GLES30.GL_ONE_MINUS_SRC_ALPHA,
@@ -1038,30 +1207,7 @@ void main() {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, brushTex)
         GLES30.glUniform1i(uBrushSampler, 0)
 
-        // Quad vertex attribute.
-        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, brushQuadVbo)
-        GLES30.glEnableVertexAttribArray(0)
-        GLES30.glVertexAttribDivisor(0, 0)
-        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 0, 0)
-
-        // Per-instance attributes (divisor 1).
-        val stride = STRIDE * 4
-        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, instanceVbo)
-        GLES30.glEnableVertexAttribArray(1)
-        GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, stride, 0)
-        GLES30.glVertexAttribDivisor(1, 1)
-        GLES30.glEnableVertexAttribArray(2)
-        GLES30.glVertexAttribPointer(2, 1, GLES30.GL_FLOAT, false, stride, 8)
-        GLES30.glVertexAttribDivisor(2, 1)
-        GLES30.glEnableVertexAttribArray(3)
-        GLES30.glVertexAttribPointer(3, 1, GLES30.GL_FLOAT, false, stride, 12)
-        GLES30.glVertexAttribDivisor(3, 1)
-        GLES30.glEnableVertexAttribArray(4)
-        GLES30.glVertexAttribPointer(4, 1, GLES30.GL_FLOAT, false, stride, 16)
-        GLES30.glVertexAttribDivisor(4, 1)
-        GLES30.glEnableVertexAttribArray(5)
-        GLES30.glVertexAttribPointer(5, 1, GLES30.GL_FLOAT, false, stride, 20)
-        GLES30.glVertexAttribDivisor(5, 1)
+        bindDabAttributes()
 
         var offset = 0
         while (offset < pendingCount) {
@@ -1079,11 +1225,148 @@ void main() {
             offset += n
         }
 
+        unbindDabAttributes()
+        pendingCount = 0
+        compositeDirty = true
+    }
+
+    /** Binds the dab quad (attribute 0) and the per-instance attributes (1..5, divisor 1). */
+    private fun bindDabAttributes() {
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, brushQuadVbo)
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glVertexAttribDivisor(0, 0)
+        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 0, 0)
+
+        val stride = STRIDE * 4
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, instanceVbo)
+        GLES30.glEnableVertexAttribArray(1)
+        GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, stride, 0)
+        GLES30.glVertexAttribDivisor(1, 1)
+        GLES30.glEnableVertexAttribArray(2)
+        GLES30.glVertexAttribPointer(2, 1, GLES30.GL_FLOAT, false, stride, 8)
+        GLES30.glVertexAttribDivisor(2, 1)
+        GLES30.glEnableVertexAttribArray(3)
+        GLES30.glVertexAttribPointer(3, 1, GLES30.GL_FLOAT, false, stride, 12)
+        GLES30.glVertexAttribDivisor(3, 1)
+        GLES30.glEnableVertexAttribArray(4)
+        GLES30.glVertexAttribPointer(4, 1, GLES30.GL_FLOAT, false, stride, 16)
+        GLES30.glVertexAttribDivisor(4, 1)
+        GLES30.glEnableVertexAttribArray(5)
+        GLES30.glVertexAttribPointer(5, 1, GLES30.GL_FLOAT, false, stride, 20)
+        GLES30.glVertexAttribDivisor(5, 1)
+    }
+
+    /** Releases the dab attributes again. */
+    private fun unbindDabAttributes() {
         for (i in 1..5) GLES30.glDisableVertexAttribArray(i)
         GLES30.glDisableVertexAttribArray(0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
-        pendingCount = 0
-        compositeDirty = true
+    }
+
+    // =====================================================================
+    // GPU smudge: pickup the patch under the previous dab, stamp it forward
+    // =====================================================================
+
+    /**
+     * For every dab of the batch: copy the active layer patch under the previous
+     * dab into the carry buffer, then stamp that patch at the current dab with the
+     * brush mask and the smudge strength (dab alpha = opacity slider). The colour is
+     * dragged along the stroke, premultiplied, so gradients blend streak-free.
+     */
+    private fun drawSmudgeDabs(layer: PaintLayer) {
+        if (smudgeProgram == 0 || pickupProgram == 0 || carryFbo == 0) return
+
+        var prevX = 0f
+        var prevY = 0f
+        var hasPrev = false
+
+        for (i in 0 until pendingCount) {
+            val o = i * STRIDE
+            val x = pending[o]
+            val y = pending[o + 1]
+            val radius = pending[o + 2]
+            val rot = pending[o + 3]
+            val alpha = pending[o + 4]
+            val seed = pending[o + 5]
+            if (radius <= 0f) continue
+
+            val srcX = if (hasPrev) prevX else x
+            val srcY = if (hasPrev) prevY else y
+
+            pickupCarry(layer.texture, srcX, srcY, radius)
+            stampCarry(layer.fbo, x, y, radius, rot, alpha, seed)
+
+            prevX = x
+            prevY = y
+            hasPrev = true
+        }
+    }
+
+    /** Copies the layer patch around ([cx], [cy]) into the carry buffer, masked by the stamp. */
+    private fun pickupCarry(layerTexture: Int, cx: Float, cy: Float, radius: Float) {
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, carryFbo)
+        GLES30.glViewport(0, 0, CARRY_SIZE, CARRY_SIZE)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+
+        GLES30.glUseProgram(pickupProgram)
+        GLES30.glUniformMatrix4fv(uPickupMatrix, 1, false, unitToNdc, 0)
+        GLES30.glUniform2f(uPickupSize, 1f, 1f)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, layerTexture)
+        GLES30.glUniform1i(uPickupLayer, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, brushTex)
+        GLES30.glUniform1i(uPickupBrush, 1)
+        GLES30.glUniform2f(uPickupCenter, cx, cy)
+        GLES30.glUniform1f(uPickupRadius, radius)
+        GLES30.glUniform1f(uPickupCanvas, CANVAS_SIZE.toFloat())
+        drawUnitQuad()
+    }
+
+    /** Stamps the carry buffer at ([x], [y]) on the layer with the brush mask. */
+    private fun stampCarry(
+        layerFbo: Int, x: Float, y: Float, radius: Float, rot: Float, alpha: Float, seed: Float
+    ) {
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, layerFbo)
+        GLES30.glViewport(0, 0, CANVAS_SIZE, CANVAS_SIZE)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFuncSeparate(
+            GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA,
+            GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA
+        )
+
+        GLES30.glUseProgram(smudgeProgram)
+        GLES30.glUniformMatrix4fv(uSmudgeViewProj, 1, false, canvasOrtho, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, brushTex)
+        GLES30.glUniform1i(uSmudgeBrush, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, carryTex)
+        GLES30.glUniform1i(uSmudgeCarry, 1)
+
+        instanceScratch.clear()
+        instanceScratch.put(x)
+        instanceScratch.put(y)
+        instanceScratch.put(radius)
+        instanceScratch.put(rot)
+        instanceScratch.put(alpha)
+        instanceScratch.put(seed)
+        instanceScratch.put(0f)
+        instanceScratch.put(0f)
+        instanceScratch.flip()
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, instanceVbo)
+        GLES30.glBufferData(
+            GLES30.GL_ARRAY_BUFFER,
+            STRIDE * 4,
+            instanceScratch,
+            GLES30.GL_STREAM_DRAW
+        )
+        bindDabAttributes()
+        GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLES, 0, 6, 1)
+        unbindDabAttributes()
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
     }
 
     // =====================================================================

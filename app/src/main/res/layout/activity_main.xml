@@ -16,8 +16,8 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <com.probrush.studio.LoupeView
-        android:id="@+id/loupeView"
+    <com.probrush.studio.EyedropperOverlayView
+        android:id="@+id/eyedropperOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
@@ -45,7 +45,7 @@
                 android:id="@+id/canvasActionsButton"
                 style="@style/ToolIcon"
                 android:contentDescription="@string/action_canvas_actions"
-                android:src="@drawable/ic_gallery" />
+                android:src="@drawable/ic_wrench" />
 
             <ImageView
                 android:id="@+id/adjustmentsButton"

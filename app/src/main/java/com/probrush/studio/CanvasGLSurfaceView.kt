@@ -172,6 +172,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         const val MODE_EYEDROPPER = 4
 
         const val TAP_TIMEOUT_MS = 350L
+        const val EYEDROPPER_LONG_PRESS_MS = 350L
     }
 
     val camera = Camera2D()
@@ -203,6 +204,12 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     /** Fired on the UI thread with the finger position while the eyedropper is active. */
     var onEyedropperMove: ((Float, Float) -> Unit)? = null
 
+    /** Fired on the UI thread when the eyedropper is triggered (button or long-press). */
+    var onEyedropperStart: (() -> Unit)? = null
+
+    /** Fired on the UI thread with the magnified patch around the eyedropper point. */
+    var onLoupePatch: ((Bitmap) -> Unit)? = null
+
     /** Fired on the UI thread with the exported PNG bitmap. */
     var onExportReady: ((Bitmap) -> Unit)? = null
 
@@ -223,6 +230,16 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     private var downPressure = 0.5f
     private var maxPointers = 1
     private var gestureMoved = false
+
+    /** Long-press (350ms, no movement) on the canvas starts the eyedropper. */
+    private val longPressRunnable = Runnable {
+        if (mode == MODE_PENDING) {
+            mode = MODE_EYEDROPPER
+            eyedropperMode = true
+            pickColorAt(downX, downY)
+            onEyedropperStart?.invoke()
+        }
+    }
 
     // ---- pinch-to-fit -----------------------------------------------------------
     private var gestureStartZoom = 1f
@@ -266,6 +283,9 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         }
         renderer.onExportReady = { bitmap ->
             post { onExportReady?.invoke(bitmap) }
+        }
+        renderer.onLoupePatch = { patch ->
+            post { onLoupePatch?.invoke(patch) }
         }
     }
 
@@ -421,6 +441,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
             MotionEvent.ACTION_POINTER_UP -> onPointerUp(event)
             MotionEvent.ACTION_UP -> onUp(event)
             MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(longPressRunnable)
                 interpolator.cancel()
                 mode = MODE_NONE
             }
@@ -445,9 +466,12 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         lastMoveTime = 0L
         velocityPressure = 0.6f
         mode = MODE_PENDING
+        removeCallbacks(longPressRunnable)
+        postDelayed(longPressRunnable, EYEDROPPER_LONG_PRESS_MS)
     }
 
     private fun onPointerDown(event: MotionEvent) {
+        removeCallbacks(longPressRunnable)
         maxPointers = max(maxPointers, event.pointerCount)
         if (mode != MODE_GESTURE) gestureStartZoom = camera.zoom
 
@@ -469,6 +493,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         when (mode) {
             MODE_PENDING -> {
                 if (hypot(event.x - downX, event.y - downY) <= touchSlop) return
+                removeCallbacks(longPressRunnable)
                 beginStroke()
                 handleDrawMove(event)
             }
@@ -505,8 +530,8 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     }
 
     /** Asks the renderer for a full-resolution copy of the composite (PNG export). */
-    fun requestExport() {
-        queueEvent { renderer.exportBitmap() }
+    fun requestExport(transparent: Boolean) {
+        queueEvent { renderer.exportBitmap(transparent) }
     }
 
     /** Springs the camera back to the whole canvas, centred and unrotated. */
@@ -520,6 +545,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     }
 
     private fun onUp(event: MotionEvent) {
+        removeCallbacks(longPressRunnable)
         val duration = event.eventTime - downTime
         when (mode) {
             MODE_PENDING -> {
