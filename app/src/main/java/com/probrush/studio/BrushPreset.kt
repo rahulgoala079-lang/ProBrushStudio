@@ -77,11 +77,16 @@ object BrushPresets {
     const val SPRAYPAINTS = "Spraypaints"
     const val RETRO = "Retro & Comic"
     const val WATER = "Water & Elements"
+    const val INDUSTRIAL = "Industrial & Tech"
+    const val VINTAGE = "Vintage & Woodcut"
+    const val ABSTRACT = "Abstract & FX"
+    const val PORTRAIT = "Portrait, Hair & Fur"
     const val CUSTOM = "Imported / Custom"
 
     val CATEGORIES: List<String> = listOf(
         SKETCHING, INKING, PAINTING, CALLIGRAPHY, AIRBRUSHING, LUMINANCE, MANGA,
-        TEXTURES, ORGANICS, SPRAYPAINTS, RETRO, WATER
+        TEXTURES, ORGANICS, SPRAYPAINTS, RETRO, WATER,
+        INDUSTRIAL, VINTAGE, ABSTRACT, PORTRAIT
     )
 
     private fun brush(
@@ -307,7 +312,7 @@ object BrushPresets {
             grain = 0f, streamline = 0.25f, taper = 0.05f,
             pressureSize = 0.10f, pressureOpacity = 0.10f
         )
-    ) + specialtyPresets()
+    ) + specialtyPresets() + specialtyPresets2()
 
     // ---- 5 specialty categories: 30 new brushes (total 65+) ---------------------
     private fun specialtyPresets(): List<BrushPreset> = listOf(
@@ -495,6 +500,140 @@ object BrushPresets {
             size = 66f, opacity = 0.70f, flow = 0.55f, spacing = 0.22f, hardness = 0.45f,
             scatter = 0.70f, rotationJitter = 1.0f, grain = 0.30f,
             streamline = 0.10f, taper = 0.05f, pressureSize = 0.55f, pressureOpacity = 0.50f
+        )
+    )
+
+    // ---- 4 more specialty categories: 21 new brushes ----------------------------
+    private fun specialtyPresets2(): List<BrushPreset> = listOf(
+        // Industrial & Tech ------------------------------------------------------
+        brush(
+            "concrete-block", "Concrete Block", INDUSTRIAL, BrushTextureKind.CHARCOAL,
+            size = 68f, opacity = 0.90f, flow = 0.55f, spacing = 0.07f, hardness = 0.35f,
+            scatter = 0.30f, rotationJitter = 1.0f, grain = 0.95f,
+            streamline = 0.15f, taper = 0.08f, pressureSize = 0.35f, pressureOpacity = 0.55f
+        ),
+        brush(
+            "brushed-metal", "Brushed Metal", INDUSTRIAL, BrushTextureKind.BRISTLE,
+            size = 50f, opacity = 0.90f, flow = 0.60f, spacing = 0.05f, hardness = 0.55f,
+            grain = 0.60f, streamline = 0.35f, taper = 0.10f,
+            pressureSize = 0.30f, pressureOpacity = 0.50f
+        ),
+        brush(
+            "hexagon-tech", "Hexagon Tech Grid", INDUSTRIAL, BrushTextureKind.FLAT,
+            size = 72f, opacity = 0.95f, flow = 0.70f, spacing = 0.16f, hardness = 0.85f,
+            grain = 0.20f, streamline = 0.25f, taper = 0.05f,
+            pressureSize = 0.20f, pressureOpacity = 0.40f
+        ),
+        brush(
+            "blueprint-line", "Blueprint Line", INDUSTRIAL, BrushTextureKind.INK,
+            size = 10f, opacity = 1f, flow = 1f, spacing = 0.04f, hardness = 1f,
+            grain = 0f, streamline = 0.70f, taper = 0f,
+            pressureSize = 0f, pressureOpacity = 0f
+        ),
+        brush(
+            "rusted-iron", "Rusted Iron", INDUSTRIAL, BrushTextureKind.CHARCOAL,
+            size = 64f, opacity = 0.95f, flow = 0.60f, spacing = 0.06f, hardness = 0.40f,
+            scatter = 0.35f, rotationJitter = 1.0f, grain = 1.0f,
+            streamline = 0.15f, taper = 0.10f, pressureSize = 0.35f, pressureOpacity = 0.60f
+        ),
+        brush(
+            "carbon-fiber", "Carbon Fiber", INDUSTRIAL, BrushTextureKind.FLAT,
+            size = 60f, opacity = 0.95f, flow = 0.70f, spacing = 0.12f, hardness = 0.80f,
+            angle = 0.6f, grain = 0.35f, streamline = 0.25f, taper = 0.05f,
+            pressureSize = 0.20f, pressureOpacity = 0.40f
+        ),
+        // Vintage & Woodcut ------------------------------------------------------
+        brush(
+            "linocut-print", "Linocut Print", VINTAGE, BrushTextureKind.DRY_INK,
+            size = 46f, opacity = 1f, flow = 0.80f, spacing = 0.05f, hardness = 0.85f,
+            grain = 0.65f, streamline = 0.30f, taper = 0.15f,
+            pressureSize = 0.35f, pressureOpacity = 0.45f
+        ),
+        brush(
+            "woodblock-grain", "Woodblock Grain", VINTAGE, BrushTextureKind.BRISTLE,
+            size = 58f, opacity = 0.90f, flow = 0.55f, spacing = 0.06f, hardness = 0.45f,
+            grain = 0.85f, streamline = 0.35f, taper = 0.10f,
+            pressureSize = 0.35f, pressureOpacity = 0.50f
+        ),
+        brush(
+            "letterpress-ink", "Letterpress Ink", VINTAGE, BrushTextureKind.MARKER,
+            size = 40f, opacity = 0.95f, flow = 0.70f, spacing = 0.05f, hardness = 0.80f,
+            grain = 0.55f, streamline = 0.30f, taper = 0.10f,
+            pressureSize = 0.30f, pressureOpacity = 0.45f
+        ),
+        brush(
+            "engraving-hatch", "Engraving Hatch", VINTAGE, BrushTextureKind.DRY_INK,
+            size = 26f, opacity = 0.95f, flow = 0.75f, spacing = 0.04f, hardness = 0.85f,
+            angle = 0.4f, grain = 0.50f, streamline = 0.35f, taper = 0.20f,
+            pressureSize = 0.30f, pressureOpacity = 0.45f
+        ),
+        brush(
+            "distressed-roller", "Distressed Roller", VINTAGE, BrushTextureKind.PASTEL,
+            size = 62f, opacity = 0.85f, flow = 0.50f, spacing = 0.07f, hardness = 0.45f,
+            scatter = 0.30f, rotationJitter = 0.9f, grain = 0.90f,
+            streamline = 0.20f, taper = 0.08f, pressureSize = 0.30f, pressureOpacity = 0.55f
+        ),
+        // Abstract & FX ----------------------------------------------------------
+        brush(
+            "prism-ribbon", "Prism Ribbon", ABSTRACT, BrushTextureKind.GLOW,
+            size = 44f, opacity = 0.85f, flow = 0.55f, spacing = 0.05f, hardness = 0.35f,
+            grain = 0.25f, streamline = 0.45f, taper = 0.25f,
+            pressureSize = 0.40f, pressureOpacity = 0.55f
+        ),
+        brush(
+            "glitch-blocks", "Glitch Blocks", ABSTRACT, BrushTextureKind.FLAT,
+            size = 54f, opacity = 0.95f, flow = 0.75f, spacing = 0.18f, hardness = 0.95f,
+            scatter = 0.85f, rotationJitter = 1.0f, grain = 0.20f,
+            streamline = 0.05f, taper = 0.05f, pressureSize = 0.30f, pressureOpacity = 0.50f
+        ),
+        brush(
+            "ink-bloom", "Ink Bloom", ABSTRACT, BrushTextureKind.WATERCOLOR,
+            size = 84f, opacity = 0.85f, flow = 0.50f, spacing = 0.09f, hardness = 0.20f,
+            scatter = 0.30f, rotationJitter = 1.0f, grain = 0.45f, wetEdge = 0.80f,
+            streamline = 0.20f, taper = 0.10f, pressureSize = 0.40f, pressureOpacity = 0.55f
+        ),
+        brush(
+            "crystal-shards", "Crystal Shards", ABSTRACT, BrushTextureKind.CHISEL,
+            size = 62f, opacity = 0.95f, flow = 0.70f, spacing = 0.16f, hardness = 0.90f,
+            scatter = 0.70f, rotationJitter = 1.0f, grain = 0.15f,
+            streamline = 0.10f, taper = 0.05f, pressureSize = 0.40f, pressureOpacity = 0.50f
+        ),
+        brush(
+            "stitch-chain", "Stitch / Chain", ABSTRACT, BrushTextureKind.DRY_INK,
+            size = 30f, opacity = 1f, flow = 0.80f, spacing = 0.22f, hardness = 0.90f,
+            grain = 0.25f, streamline = 0.50f, taper = 0.05f,
+            pressureSize = 0.20f, pressureOpacity = 0.30f
+        ),
+        // Portrait, Hair & Fur ---------------------------------------------------
+        brush(
+            "skin-pores", "Skin Pores", PORTRAIT, BrushTextureKind.PASTEL,
+            size = 40f, opacity = 0.55f, flow = 0.30f, spacing = 0.05f, hardness = 0.20f,
+            scatter = 0.25f, rotationJitter = 1.0f, grain = 0.70f,
+            streamline = 0.20f, taper = 0.05f, pressureSize = 0.25f, pressureOpacity = 0.45f
+        ),
+        brush(
+            "fine-hair-strands", "Fine Hair Strands", PORTRAIT, BrushTextureKind.BRISTLE,
+            size = 34f, opacity = 0.95f, flow = 0.70f, spacing = 0.05f, hardness = 0.75f,
+            grain = 0.30f, streamline = 0.55f, taper = 0.55f,
+            pressureSize = 0.45f, pressureOpacity = 0.40f
+        ),
+        brush(
+            "fluffy-fur", "Fluffy Fur", PORTRAIT, BrushTextureKind.BOKEH,
+            size = 76f, opacity = 0.90f, flow = 0.60f, spacing = 0.14f, hardness = 0.45f,
+            scatter = 0.65f, rotationJitter = 1.0f, grain = 0.45f,
+            streamline = 0.15f, taper = 0.20f, pressureSize = 0.45f, pressureOpacity = 0.55f
+        ),
+        brush(
+            "feather-plume", "Feather Plume", PORTRAIT, BrushTextureKind.CHISEL,
+            size = 70f, opacity = 0.90f, flow = 0.60f, spacing = 0.12f, hardness = 0.55f,
+            scatter = 0.30f, rotationJitter = 0.7f, grain = 0.35f,
+            streamline = 0.35f, taper = 0.30f, pressureSize = 0.40f, pressureOpacity = 0.50f
+        ),
+        brush(
+            "dragon-scales", "Dragon / Fish Scales", PORTRAIT, BrushTextureKind.CHISEL,
+            size = 64f, opacity = 0.95f, flow = 0.70f, spacing = 0.18f, hardness = 0.85f,
+            scatter = 0.20f, rotationJitter = 0.5f, grain = 0.30f,
+            streamline = 0.30f, taper = 0.05f, pressureSize = 0.30f, pressureOpacity = 0.45f
         )
     )
 

@@ -1105,6 +1105,10 @@ class MainActivity : ComponentActivity() {
             R.drawable.ic_cat_spray,        // Spraypaints
             R.drawable.ic_cat_retro,        // Retro & Comic
             R.drawable.ic_cat_water,        // Water & Elements
+            R.drawable.ic_cat_industrial,   // Industrial & Tech
+            R.drawable.ic_cat_vintage,      // Vintage & Woodcut
+            R.drawable.ic_cat_abstract,     // Abstract & FX
+            R.drawable.ic_cat_portrait,     // Portrait, Hair & Fur
             R.drawable.ic_cat_custom        // Imported / Custom
         )
         val categories = BrushPresets.CATEGORIES + BrushPresets.CUSTOM
