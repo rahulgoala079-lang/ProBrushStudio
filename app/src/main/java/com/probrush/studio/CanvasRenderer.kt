@@ -101,12 +101,24 @@ uniform sampler2D uBrushTex;
 uniform vec3 uColor;
 uniform float uGrain;
 uniform float uWetEdge;
+uniform float uIsEraser;
 
 out vec4 fragColor;
 
 void main() {
     vec2 uv = vLocal * 0.5 + 0.5;
     float falloff = texture(uBrushTex, uv).r;
+
+    if (uIsEraser > 0.5) {
+        // Clean destination-out: no colour at all, full-strength core, grain gaps and
+        // wet edges ignored so 100% opacity wipes the pixel in a single pass.
+        float eraseAlpha = clamp(falloff * vAlpha * 1.35, 0.0, 1.0);
+        if (eraseAlpha < 0.01) eraseAlpha = 0.0;
+        if (eraseAlpha > 0.99) eraseAlpha = 1.0;
+        fragColor = vec4(0.0, 0.0, 0.0, eraseAlpha);
+        return;
+    }
+
     vec2 guv = fract(uv + vec2(vSeed * 0.731, vSeed * 0.317));
     float grain = texture(uBrushTex, guv).g;
     float mask = falloff * mix(1.0, 0.55 + 0.9 * grain, uGrain);
@@ -524,6 +536,7 @@ void main() {
     private var uBrushColor = -1
     private var uBrushGrain = -1
     private var uBrushWetEdge = -1
+    private var uBrushIsEraser = -1
     private var uBrushSampler = -1
 
     private var uQuadMatrix = -1
@@ -1234,6 +1247,7 @@ void main() {
             uBrushColor = GLES30.glGetUniformLocation(brushProgram, "uColor")
             uBrushGrain = GLES30.glGetUniformLocation(brushProgram, "uGrain")
             uBrushWetEdge = GLES30.glGetUniformLocation(brushProgram, "uWetEdge")
+            uBrushIsEraser = GLES30.glGetUniformLocation(brushProgram, "uIsEraser")
             uBrushSampler = GLES30.glGetUniformLocation(brushProgram, "uBrushTex")
         }
         if (quadProgram != 0) {
@@ -1670,6 +1684,7 @@ void main() {
         )
         GLES30.glUniform1f(uBrushGrain, brush.grain)
         GLES30.glUniform1f(uBrushWetEdge, brush.wetEdge)
+        GLES30.glUniform1f(uBrushIsEraser, if (strokeMode == ToolMode.ERASER) 1f else 0f)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, brushTex)
         GLES30.glUniform1i(uBrushSampler, 0)

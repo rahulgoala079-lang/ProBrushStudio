@@ -375,12 +375,20 @@ class StrokeInterpolator(private val settings: BrushSettings) {
 
         val pressureScale = 1f - settings.pressureSize.coerceIn(0f, 1f) * (1f - p)
         val radius = 0.5f * size * scale * pressureScale
-        val alpha = if (settings.tool == ToolMode.SMUDGE) {
-            // In Smudge mode the opacity slider is the smudge "pull" strength.
-            (settings.opacity * (0.6f + 0.4f * p)).coerceIn(0f, 1f)
-        } else {
-            (settings.opacity * settings.flow *
-                (1f - settings.pressureOpacity.coerceIn(0f, 1f) * (1f - p))).coerceIn(0f, 1f)
+        val alpha = when (settings.tool) {
+            ToolMode.SMUDGE -> {
+                // In Smudge mode the opacity slider is the smudge "pull" strength.
+                (settings.opacity * (0.6f + 0.4f * p)).coerceIn(0f, 1f)
+            }
+            ToolMode.ERASER -> {
+                // Eraser: the opacity slider is the erase strength. Flow, grain and
+                // pressure must not weaken it, otherwise 100% leaves a ghost line.
+                settings.opacity.coerceIn(0f, 1f)
+            }
+            else -> {
+                (settings.opacity * settings.flow *
+                    (1f - settings.pressureOpacity.coerceIn(0f, 1f) * (1f - p))).coerceIn(0f, 1f)
+            }
         }
 
         // Scatter: random offset of the dab.

@@ -83,6 +83,13 @@ class MainActivity : ComponentActivity() {
 
     private val adjustment = AdjustmentManager()
 
+    // Eraser has its own size / opacity memory (Procreate behaviour): switching to the
+    // eraser starts at 100% erase strength without touching the brush opacity.
+    private var savedBrushSize = 0f
+    private var savedBrushOpacity = 1f
+    private var eraserSize = 0f
+    private var eraserOpacity = 1f
+
     // Step 8: photo import, reference window, drawing guides
     private val photoImportManager by lazy { PhotoImportManager(this) }
     private lateinit var guideOverlay: DrawingGuideOverlay
@@ -348,10 +355,29 @@ class MainActivity : ComponentActivity() {
 
     /** Highlights the active tool (Brush / Smudge / Eraser) on the toolbar. */
     private fun setTool(tool: ToolMode) {
+        val previous = canvasView.brush.tool
         if (canvasView.brush.tool == ToolMode.SELECTION && tool != ToolMode.SELECTION &&
             canvasView.selection.active
         ) {
             canvasView.applySelection()
+        }
+        if (previous == ToolMode.ERASER && tool != ToolMode.ERASER) {
+            // Leaving the eraser: restore the brush size / opacity.
+            if (savedBrushSize > 0f) {
+                canvasView.brush.size = savedBrushSize
+                sizeSlider.value = sizeValueFor(savedBrushSize)
+            }
+            canvasView.brush.opacity = savedBrushOpacity
+            opacitySlider.value = savedBrushOpacity
+        } else if (previous != ToolMode.ERASER && tool == ToolMode.ERASER) {
+            // Entering the eraser: remember the brush values, apply the eraser's own.
+            savedBrushSize = canvasView.brush.size
+            savedBrushOpacity = canvasView.brush.opacity
+            if (eraserSize <= 0f) eraserSize = savedBrushSize
+            canvasView.brush.size = eraserSize
+            canvasView.brush.opacity = eraserOpacity
+            sizeSlider.value = sizeValueFor(eraserSize)
+            opacitySlider.value = eraserOpacity
         }
         canvasView.setTool(tool)
         brushLibraryButton.isSelected = tool == ToolMode.BRUSH
@@ -531,6 +557,7 @@ class MainActivity : ComponentActivity() {
         sizeSlider.onValueChanged = { value ->
             val size = sizeForValue(value)
             canvasView.brush.size = size
+            if (canvasView.brush.tool == ToolMode.ERASER) eraserSize = size
             val screenRadius = size * 0.5f * canvasView.camera.currentScale()
             previewView.showRing(
                 screenRadius,
@@ -543,6 +570,7 @@ class MainActivity : ComponentActivity() {
 
         opacitySlider.onValueChanged = { value ->
             canvasView.brush.opacity = value
+            if (canvasView.brush.tool == ToolMode.ERASER) eraserOpacity = value
             previewView.showLabel("${(value * 100f).roundToInt()}%")
         }
         opacitySlider.onTrackingChanged = { tracking ->
