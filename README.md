@@ -235,6 +235,15 @@ Share dialog at the end.
   and `AnimationExporter` muxes the audio track (MediaExtractor -> MediaMuxer) into the
   exported MP4.
 
+## Radial QuickMenu
+
+The wheel always opens at the exact centre of the screen (`QuickMenuView.showCentered()`
+uses the view's own width/height, which fills the root), ignoring the tap coordinates,
+so all six slices stay fully visible and never clip off the left edge or overlap the
+side slider. Long-pressing a slice opens a glassmorphic **QuickMenu Shortcut** card
+(22dp corners, `#F21C1C1E`, 1dp `#38383C`) with 12dp dark pill rows and a Cancel pill —
+the old `AlertDialog.Builder` is gone.
+
 ## One-tap landscape / portrait toggle
 
 A 20dp `ic_screen_rotate` button sits in the top toolbar (the flat weighted row keeps

@@ -2696,7 +2696,7 @@ class MainActivity : ComponentActivity() {
         fullScreenRestore.setOnClickListener { if (fullScreen) toggleFullScreen() }
     }
 
-    private fun showQuickMenu(screenX: Float, screenY: Float) {
+    private fun showQuickMenu(_screenX: Float, _screenY: Float) {
         // The radial QuickMenu always opens at the exact centre of the screen so all
         // six slices stay fully visible and never clip off the left edge.
         quickMenu.showCentered()
