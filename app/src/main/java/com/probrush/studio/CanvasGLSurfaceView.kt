@@ -241,6 +241,13 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     /** Fired on the UI thread when four fingers tap the canvas (radial QuickMenu). */
     var onQuickMenu: ((Float, Float) -> Unit)? = null
 
+    /** Fired on the UI thread when four fingers tap the canvas (full-screen mode). */
+    var onFullScreenTap: (() -> Unit)? = null
+
+    /** Magnetic guide lines shown by the selection overlay (canvas pixels, -1 = none). */
+    var snapGuideX: Float = -1f
+    var snapGuideY: Float = -1f
+
     /** Fired on the UI thread whenever the selection state / transform changes. */
     var onSelectionChanged: (() -> Unit)? = null
 
@@ -1202,7 +1209,7 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
                             redo()
                             onQuickHistory?.invoke(false)
                         }
-                        4 -> onQuickMenu?.invoke(event.x, event.y)
+                        4 -> onFullScreenTap?.invoke()
                     }
                 } else {
                     if (!maybeSnapToFit()) startFling(gestureVelX, gestureVelY)
@@ -1530,10 +1537,12 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
             SelectionManager.HIT_INSIDE -> {
                 selection.translateX = dragStartTx + (canvasPoint[0] - dragStartX)
                 selection.translateY = dragStartTy + (canvasPoint[1] - dragStartY)
+                applyMagneticSnap()
             }
             SelectionManager.HIT_ROTATE -> {
                 selection.rotation = dragStartRotation +
                     (selection.angleTo(canvasPoint[0], canvasPoint[1]) - dragStartAngle)
+                snapRotation()
             }
             else -> {
                 val d = selection.distanceTo(canvasPoint[0], canvasPoint[1])
@@ -1548,6 +1557,9 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
         if (mode == MODE_SELECT_DRAFT) {
             finalizeSelection()
         }
+        snapGuideX = -1f
+        snapGuideY = -1f
+        snapHapticArmed = true
         meshDragIndex = -1
         pinchPrevDist = 0f
     }
@@ -1588,6 +1600,52 @@ class CanvasGLSurfaceView @JvmOverloads constructor(
     }
 
     private var meshDragIndex = -1
+
+    private var snapHapticArmed = true
+
+    /** Magnetic alignment: snaps the selection centre to the canvas centre lines. */
+    private fun applyMagneticSnap() {
+        val threshold = 12f * resources.displayMetrics.density / camera.currentScale().coerceAtLeast(0.01f)
+        val cx = selection.centerX + selection.translateX
+        val cy = selection.centerY + selection.translateY
+        val midX = camera.canvasWidth * 0.5f
+        val midY = camera.canvasHeight * 0.5f
+        snapGuideX = -1f
+        snapGuideY = -1f
+        var snapped = false
+        if (kotlin.math.abs(cx - midX) <= threshold) {
+            selection.translateX += midX - cx
+            snapGuideX = midX
+            snapped = true
+        }
+        if (kotlin.math.abs(cy - midY) <= threshold) {
+            selection.translateY += midY - cy
+            snapGuideY = midY
+            snapped = true
+        }
+        if (snapped && snapHapticArmed) {
+            performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            snapHapticArmed = false
+        } else if (!snapped) {
+            snapHapticArmed = true
+        }
+    }
+
+    /** Magnetic rotation: snaps to 0 / 45 / 90 / 180 degree angles. */
+    private fun snapRotation() {
+        val deg = Math.toDegrees(selection.rotation.toDouble()).toFloat()
+        val nearest = Math.round(deg / 45f) * 45f
+        val diff = kotlin.math.abs(deg - nearest)
+        if (diff <= 4f) {
+            selection.rotation = Math.toRadians(nearest.toDouble()).toFloat()
+            if (snapHapticArmed) {
+                performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                snapHapticArmed = false
+            }
+        } else {
+            snapHapticArmed = true
+        }
+    }
 
     private fun pushSelectionTransform() {
         val s = selection

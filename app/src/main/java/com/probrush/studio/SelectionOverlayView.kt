@@ -202,8 +202,28 @@ class SelectionOverlayView @JvmOverloads constructor(
             }
         }
 
+        // Magnetic snap guides (golden lines across the canvas).
+        if (view.snapGuideX >= 0f) {
+            canvasToScreen(view.snapGuideX, 0f, cam, screenPoint)
+            val x = screenPoint[0]
+            canvasToScreen(view.snapGuideX, cam.canvasHeight, cam, screenPoint)
+            canvas.drawLine(x, 0f, x, height.toFloat(), guidePaint)
+        }
+        if (view.snapGuideY >= 0f) {
+            canvasToScreen(0f, view.snapGuideY, cam, screenPoint)
+            val y = screenPoint[1]
+            canvasToScreen(cam.canvasWidth, view.snapGuideY, cam, screenPoint)
+            canvas.drawLine(0f, y, width.toFloat(), y, guidePaint)
+        }
+
         // Keep the ants marching while a selection is on screen.
         postInvalidateOnAnimation()
+    }
+
+    private val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f * density
+        color = android.graphics.Color.parseColor("#FFFFD60A")
     }
 
     private val meshScreen = FloatArray(32)

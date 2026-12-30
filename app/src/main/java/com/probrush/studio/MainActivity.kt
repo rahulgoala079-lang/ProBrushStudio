@@ -130,6 +130,8 @@ class MainActivity : ComponentActivity() {
     private var prefsPopup: PopupWindow? = null
     private var leftHanded = false
     private var flipCanvas = false
+    private var fullScreen = false
+    private lateinit var fullScreenRestore: TextView
     private var customStamp: android.graphics.Bitmap? = null
     private var customStampRefresh: (() -> Unit)? = null
     private var pendingStampCapture = false
@@ -624,6 +626,10 @@ class MainActivity : ComponentActivity() {
 
     /** Closes whatever floating panel is open. Returns true when something was closed. */
     private fun handleBackPanel(): Boolean {
+        if (fullScreen) {
+            toggleFullScreen()
+            return true
+        }
         if (quickMenu.visibility == View.VISIBLE) {
             quickMenu.dismiss()
             return true
@@ -1093,6 +1099,37 @@ class MainActivity : ComponentActivity() {
             syncSliders()
         }
 
+        // Dynamics tab: interactive pressure / velocity response curve.
+        val curveView = content.findViewById<PressureCurveView>(R.id.pressureCurve)
+        val tuneTab = content.findViewById<TextView>(R.id.brushTuneTab)
+        val dynamicsTab = content.findViewById<TextView>(R.id.brushDynamicsTab)
+        val tuneViews = listOf(
+            content.findViewById<View>(R.id.streamlineLabel),
+            content.findViewById<View>(R.id.streamlineSeek),
+            content.findViewById<View>(R.id.spacingLabel),
+            content.findViewById<View>(R.id.spacingSeek),
+            content.findViewById<View>(R.id.taperLabel),
+            content.findViewById<View>(R.id.taperSeek)
+        )
+        fun showDynamics(dynamics: Boolean) {
+            curveView.visibility = if (dynamics) View.VISIBLE else View.GONE
+            for (v in tuneViews) v.visibility = if (dynamics) View.GONE else View.VISIBLE
+            tuneTab.isSelected = !dynamics
+            dynamicsTab.isSelected = dynamics
+        }
+        tuneTab.setOnClickListener { showDynamics(false) }
+        dynamicsTab.setOnClickListener { showDynamics(true) }
+        showDynamics(false)
+        curveView.onCurveChanged = {
+            val lut = FloatArray(PressureCurveView.LUT_SIZE)
+            curveView.buildLut(lut)
+            canvasView.brush.pressureCurve = lut
+        }
+        // Re-apply the current curve to the live brush settings.
+        val lut = FloatArray(PressureCurveView.LUT_SIZE)
+        curveView.buildLut(lut)
+        canvasView.brush.pressureCurve = lut
+
         val density = resources.displayMetrics.density
         val popupWidth = (340f * density).toInt()
         val popupHeight = (420f * density).toInt()
@@ -1193,6 +1230,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun fadeHud(alpha: Float, duration: Long) {
+        if (fullScreen) return
         if (hudHidden == (alpha == 0f)) return
         hudHidden = alpha == 0f
         val interpolator = DecelerateInterpolator()
@@ -2136,15 +2174,38 @@ class MainActivity : ComponentActivity() {
     // Step 15: radial QuickMenu, Page Assist, preferences
     // =====================================================================
 
+    /** Four-finger tap: distraction-free full-screen canvas mode. */
+    private fun toggleFullScreen() {
+        fullScreen = !fullScreen
+        val targetAlpha = if (fullScreen) 0f else 1f
+        val shift = if (fullScreen) -20f * resources.displayMetrics.density else 0f
+        for (v in listOf(topBar, sideBar)) {
+            v.animate().cancel()
+            if (!fullScreen) v.visibility = View.VISIBLE
+            v.animate()
+                .alpha(targetAlpha)
+                .translationY(shift)
+                .setDuration(180L)
+                .withEndAction {
+                    if (fullScreen) v.visibility = View.INVISIBLE
+                }
+                .start()
+        }
+        if (fullScreen) {
+            fullScreenRestore.visibility = View.VISIBLE
+            showToastPill(getString(R.string.fullscreen_hint))
+        } else {
+            fullScreenRestore.visibility = View.GONE
+        }
+    }
+
     private fun wireQuickMenu() {
         quickMenu.onAction = { action -> runQuickAction(action) }
         quickMenu.onReassign = { index -> showQuickActionPicker(index) }
         quickMenu.onDismiss = { }
-        canvasView.onQuickMenu = { x, y ->
-            val loc = IntArray(2)
-            canvasView.getLocationOnScreen(loc)
-            showQuickMenu(loc[0] + x, loc[1] + y)
-        }
+        canvasView.onFullScreenTap = { toggleFullScreen() }
+        fullScreenRestore = findViewById(R.id.fullScreenRestore)
+        fullScreenRestore.setOnClickListener { if (fullScreen) toggleFullScreen() }
     }
 
     private fun showQuickMenu(screenX: Float, screenY: Float) {
@@ -3447,6 +3508,65 @@ class MainActivity : ComponentActivity() {
     // Colour popover (hue ring + SV disc + swatches)
     // =====================================================================
 
+    /** Loads the saved colour palettes (built-in defaults + user palettes). */
+    private fun loadColorPalettes(): MutableList<Pair<String, MutableList<Int>>> {
+        val prefs = getSharedPreferences("probrush_palettes", MODE_PRIVATE)
+        val json = prefs.getString("palettes", null)
+        val result = ArrayList<Pair<String, MutableList<Int>>>()
+        if (json != null) {
+            try {
+                val arr = org.json.JSONArray(json)
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val colors = ArrayList<Int>()
+                    val cols = o.optJSONArray("colors") ?: org.json.JSONArray()
+                    for (c in 0 until cols.length()) colors.add(cols.optInt(c))
+                    result.add(Pair(o.optString("name", "Palette"), colors))
+                }
+            } catch (e: Exception) {
+                // fall through to the defaults
+            }
+        }
+        if (result.isEmpty()) {
+            result.add(Pair("Default", mutableListOf(
+                Color.BLACK, Color.WHITE, 0xFFE53935.toInt(), 0xFFFB8C00.toInt(),
+                0xFFFDD835.toInt(), 0xFF43A047.toInt(), 0xFF1E88E5.toInt(), 0xFF8E24AA.toInt()
+            )))
+            result.add(Pair("Skin Tones", mutableListOf(
+                0xFFFFE0BD.toInt(), 0xFFF1C27D.toInt(), 0xFFE0AC69.toInt(),
+                0xFFC68642.toInt(), 0xFF8D5524.toInt(), 0xFF5C3A21.toInt()
+            )))
+            result.add(Pair("Neon Cyberpunk", mutableListOf(
+                0xFF00F0FF.toInt(), 0xFFFF2E88.toInt(), 0xFF8A5CFF.toInt(),
+                0xFF39FF14.toInt(), 0xFFFFE600.toInt()
+            )))
+            result.add(Pair("Pastel", mutableListOf(
+                0xFFA8DADC.toInt(), 0xFFF4A6B8.toInt(), 0xFFCDB4DB.toInt(),
+                0xFFFFE5BA.toInt(), 0xFFB8E0D2.toInt()
+            )))
+            saveColorPalettes(result)
+        }
+        return result
+    }
+
+    private fun saveColorPalettes(palettes: List<Pair<String, MutableList<Int>>>) {
+        try {
+            val arr = org.json.JSONArray()
+            for (p in palettes) {
+                val o = org.json.JSONObject()
+                o.put("name", p.first)
+                val cols = org.json.JSONArray()
+                for (c in p.second) cols.put(c)
+                o.put("colors", cols)
+                arr.put(o)
+            }
+            getSharedPreferences("probrush_palettes", MODE_PRIVATE)
+                .edit().putString("palettes", arr.toString()).apply()
+        } catch (e: Exception) {
+            // ignore
+        }
+    }
+
     private fun showColorPopover(initialColor: Int, onPicked: (Int) -> Unit) {
         colorPopup?.dismiss()
 
@@ -3501,6 +3621,116 @@ class MainActivity : ComponentActivity() {
         val recentList = if (recentColors.isEmpty()) listOf(initialColor) else recentColors.toList()
         fillSwatches(recentRow, recentList)
         fillSwatches(savedRow, savedColors.toList())
+
+        // ---- Disc / Classic / Harmony / Palettes tabs ----------------------------
+        val tabDisc = content.findViewById<TextView>(R.id.colorTabDisc)
+        val tabClassic = content.findViewById<TextView>(R.id.colorTabClassic)
+        val tabHarmony = content.findViewById<TextView>(R.id.colorTabHarmony)
+        val tabPalettes = content.findViewById<TextView>(R.id.colorTabPalettes)
+        val palettePanel = content.findViewById<LinearLayout>(R.id.colorPalettePanel)
+        val paletteNamesRow = content.findViewById<LinearLayout>(R.id.paletteNamesRow)
+        val paletteSwatchRow = content.findViewById<LinearLayout>(R.id.paletteSwatchRow)
+        val harmonyButton = content.findViewById<TextView>(R.id.harmonyTypeButton)
+
+        val harmonyNames = intArrayOf(
+            R.string.color_harmony_complementary, R.string.color_harmony_split,
+            R.string.color_harmony_analogous, R.string.color_harmony_triadic,
+            R.string.color_harmony_tetradic
+        )
+        val harmonyOffsets = arrayOf(
+            floatArrayOf(180f), floatArrayOf(150f, 210f), floatArrayOf(-30f, 30f),
+            floatArrayOf(120f, 240f), floatArrayOf(90f, 180f, 270f)
+        )
+        var harmonyIndex = 0
+        var colorMode = 0
+
+        fun applyColorMode(mode: Int) {
+            colorMode = mode
+            picker.visibility = if (mode == 3) View.GONE else View.VISIBLE
+            palettePanel.visibility = if (mode == 3) View.VISIBLE else View.GONE
+            picker.harmonyMode = mode == 2
+            picker.harmonyOffsets = harmonyOffsets[harmonyIndex]
+            harmonyButton.visibility = if (mode == 2) View.VISIBLE else View.GONE
+            harmonyButton.text = getString(harmonyNames[harmonyIndex])
+            tabDisc.isSelected = mode == 0
+            tabClassic.isSelected = mode == 1
+            tabHarmony.isSelected = mode == 2
+            tabPalettes.isSelected = mode == 3
+        }
+
+        // ---- Saved colour palettes (SharedPreferences JSON) ----------------------
+        val palettes = loadColorPalettes()
+        var activePalette = 0
+        fun renderPalettes() {
+            val density2 = resources.displayMetrics.density
+            paletteNamesRow.removeAllViews()
+            for (i in palettes.indices) {
+                val chip = TextView(this)
+                chip.text = palettes[i].first
+                chip.textSize = 11f
+                chip.setPadding(
+                    (10f * density2).toInt(), (6f * density2).toInt(),
+                    (10f * density2).toInt(), (6f * density2).toInt()
+                )
+                chip.setBackgroundResource(
+                    if (i == activePalette) R.drawable.bg_frame_thumb_active
+                    else R.drawable.bg_frame_thumb
+                )
+                chip.setTextColor(Color.parseColor("#FFECECF0"))
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                lp.rightMargin = (6f * density2).toInt()
+                chip.layoutParams = lp
+                chip.setOnClickListener {
+                    activePalette = i
+                    renderPalettes()
+                }
+                paletteNamesRow.addView(chip)
+            }
+            val addChip = TextView(this)
+            addChip.text = getString(R.string.palette_new)
+            addChip.textSize = 11f
+            addChip.setPadding(
+                (10f * density2).toInt(), (6f * density2).toInt(),
+                (10f * density2).toInt(), (6f * density2).toInt()
+            )
+            addChip.setBackgroundResource(R.drawable.bg_pill)
+            addChip.setTextColor(Color.parseColor("#FF4DA3FF"))
+            addChip.setOnClickListener {
+                val input = EditText(this)
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.palette_new)
+                    .setView(input)
+                    .setPositiveButton(R.string.dialog_ok) { _, _ ->
+                        val name = input.text.toString().ifBlank { "Palette " + (palettes.size + 1) }
+                        palettes.add(Pair(name, mutableListOf(current)))
+                        saveColorPalettes(palettes)
+                        activePalette = palettes.size - 1
+                        renderPalettes()
+                    }
+                    .setNegativeButton(R.string.dialog_cancel, null)
+                    .show()
+            }
+            paletteNamesRow.addView(addChip)
+            if (activePalette in palettes.indices) {
+                fillSwatches(paletteSwatchRow, palettes[activePalette].second.toList())
+            } else {
+                paletteSwatchRow.removeAllViews()
+            }
+        }
+        renderPalettes()
+
+        tabDisc.setOnClickListener { applyColorMode(0) }
+        tabClassic.setOnClickListener { applyColorMode(1) }
+        tabHarmony.setOnClickListener { applyColorMode(2) }
+        tabPalettes.setOnClickListener { applyColorMode(3) }
+        harmonyButton.setOnClickListener {
+            harmonyIndex = (harmonyIndex + 1) % harmonyNames.size
+            applyColorMode(colorMode)
+        }
+        applyColorMode(0)
 
         val density = resources.displayMetrics.density
         val popupWidth = (252f * density).toInt()

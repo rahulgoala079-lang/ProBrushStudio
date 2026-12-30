@@ -880,6 +880,24 @@
             android:text="@string/transform_cancel" />
     </LinearLayout>
 
+    <!-- Full-screen mode restore button (translucent corner fallback) -->
+    <TextView
+        android:id="@+id/fullScreenRestore"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="10dp"
+        android:layout_marginBottom="10dp"
+        android:alpha="0.55"
+        android:background="@drawable/bg_pill"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:text="@string/fullscreen_restore"
+        android:textColor="@color/text_primary"
+        android:textSize="14sp"
+        android:visibility="gone" />
+
     <!-- Procreate radial QuickMenu -->
     <com.probrush.studio.QuickMenuView
         android:id="@+id/quickMenu"

@@ -74,6 +74,19 @@ class BrushSettings {
     /** Whether the pressure (stylus or velocity) modulates size and alpha. */
     @Volatile var pressureEnabled: Boolean = true
 
+    /** 256-entry pressure response curve (null = linear). */
+    @Volatile var pressureCurve: FloatArray? = null
+
+    /** Maps a raw 0..1 pressure through the response curve. */
+    fun mapPressure(pressure: Float): Float {
+        val lut = pressureCurve ?: return pressure
+        if (lut.size < 2) return pressure
+        val x = pressure.coerceIn(0f, 1f) * (lut.size - 1)
+        val i = x.toInt().coerceIn(0, lut.size - 2)
+        val f = x - i
+        return lut[i] + (lut[i + 1] - lut[i]) * f
+    }
+
     /** Active tool: paint, smudge (drag colour along the stroke) or erase. */
     @Volatile var tool: ToolMode = ToolMode.BRUSH
 
@@ -363,7 +376,9 @@ class StrokeInterpolator(private val settings: BrushSettings) {
      * a value >= 0 overrides the taper (used by the end flick).
      */
     private fun writeDab(x: Float, y: Float, pressure: Float, sizeScale: Float = -1f) {
-        val p = if (settings.pressureEnabled) pressure.coerceIn(0.05f, 1f) else 1f
+        val p = if (settings.pressureEnabled) {
+            settings.mapPressure(pressure.coerceIn(0.05f, 1f)).coerceIn(0.05f, 1f)
+        } else 1f
         val size = settings.size
 
         var scale = sizeScale

@@ -57,4 +57,67 @@
         android:layout_marginTop="4dp"
         android:orientation="horizontal" />
 
+    <LinearLayout
+        android:id="@+id/colorPalettePanel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/paletteNamesRow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <LinearLayout
+            android:id="@+id/paletteSwatchRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/colorTabDisc"
+            style="@style/TopButton"
+            android:text="@string/color_tab_disc" />
+
+        <TextView
+            android:id="@+id/colorTabClassic"
+            style="@style/TopButton"
+            android:text="@string/color_tab_classic" />
+
+        <TextView
+            android:id="@+id/colorTabHarmony"
+            style="@style/TopButton"
+            android:text="@string/color_tab_harmony" />
+
+        <TextView
+            android:id="@+id/colorTabPalettes"
+            style="@style/TopButton"
+            android:text="@string/color_tab_palettes" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/harmonyTypeButton"
+        style="@style/TopButton"
+        android:layout_gravity="center_horizontal"
+        android:text="@string/color_harmony_complementary"
+        android:visibility="gone" />
+
 </LinearLayout>

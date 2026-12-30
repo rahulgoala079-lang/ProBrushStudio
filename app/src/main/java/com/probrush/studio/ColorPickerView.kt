@@ -48,6 +48,20 @@ class ColorPickerView @JvmOverloads constructor(
 
     var onColorChanged: ((Int) -> Unit)? = null
 
+    /** Harmony mode: draw linked reticle dots for the harmony hue offsets. */
+    var harmonyMode: Boolean = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    /** Harmony hue offsets in degrees (e.g. 180 for complementary). */
+    var harmonyOffsets: FloatArray = floatArrayOf(180f)
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     private val density = resources.displayMetrics.density
     private val ringWidth = 16f * density
     private val gap = 5f * density
@@ -139,6 +153,17 @@ class ColorPickerView @JvmOverloads constructor(
         val hy = centerY + sin(Math.toRadians(hue.toDouble())).toFloat() * ringRadius
         canvas.drawCircle(hx, hy, ringWidth / 2f, markerShadow)
         canvas.drawCircle(hx, hy, ringWidth / 2f, markerPaint)
+
+        // Harmony reticle dots on the ring.
+        if (harmonyMode) {
+            for (off in harmonyOffsets) {
+                val hh = ((hue + off) % 360f + 360f) % 360f
+                val ox = centerX + cos(Math.toRadians(hh.toDouble())).toFloat() * ringRadius
+                val oy = centerY + sin(Math.toRadians(hh.toDouble())).toFloat() * ringRadius
+                canvas.drawCircle(ox, oy, ringWidth * 0.36f, markerShadow)
+                canvas.drawCircle(ox, oy, ringWidth * 0.36f, markerPaint)
+            }
+        }
 
         // Saturation / brightness marker inside the disc.
         val r = saturation * discRadius
