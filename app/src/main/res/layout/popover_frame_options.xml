@@ -43,6 +43,31 @@
         android:text="@string/frame_pin_foreground" />
 
     <TextView
+        android:id="@+id/frameCopyButton"
+        style="@style/PopoverRow"
+        android:text="@string/frame_copy" />
+
+    <TextView
+        android:id="@+id/framePasteButton"
+        style="@style/PopoverRow"
+        android:text="@string/frame_paste" />
+
+    <TextView
+        android:id="@+id/frameReverseButton"
+        style="@style/PopoverRow"
+        android:text="@string/frame_reverse" />
+
+    <TextView
+        android:id="@+id/frameMultiTrackButton"
+        style="@style/PopoverRow"
+        android:text="@string/frame_multi_track" />
+
+    <TextView
+        android:id="@+id/frameExportZipButton"
+        style="@style/PopoverRow"
+        android:text="@string/frame_export_zip" />
+
+    <TextView
         android:id="@+id/frameDuplicate"
         style="@style/PopoverRow"
         android:text="@string/anim_duplicate" />

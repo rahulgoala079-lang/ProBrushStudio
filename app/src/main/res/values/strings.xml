@@ -255,6 +255,12 @@
     <string name="anim_delete">Delete Frame</string>
     <string name="anim_hold_title">Hold for how many frames?</string>
     <string name="frame_pin_background">Static Background</string>
+    <string name="frame_copy">Copy Frame</string>
+    <string name="frame_paste">Paste Frame</string>
+    <string name="frame_reverse">Reverse Frames</string>
+    <string name="frame_multi_track">Multi-Track View</string>
+    <string name="frame_export_zip">Export Transparent Frames (ZIP)</string>
+    <string name="frame_copied">Frame copied</string>
     <string name="frame_pin_foreground">Static Foreground</string>
     <string name="frame_clear">Clear Frame</string>
     <string name="frame_hold_label">Hold Duration  \u00D7%1$d</string>

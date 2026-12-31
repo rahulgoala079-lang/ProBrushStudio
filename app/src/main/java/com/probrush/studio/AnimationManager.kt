@@ -33,6 +33,12 @@ class AnimationManager {
 
     var playbackMode: PlaybackMode = PlaybackMode.LOOP
 
+    /** Multi-track view: layer groups play as parallel tracks. */
+    var multiTrack = false
+
+    /** Frame layer copied with Copy Frame (-1 none). */
+    var copiedFrameId = -1
+
     /** Layer pinned as a static background (drawn at 100% behind every frame), -1 none. */
     var pinnedBackgroundId: Int = -1
 

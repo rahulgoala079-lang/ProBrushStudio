@@ -1965,6 +1965,34 @@ class MainActivity : ComponentActivity() {
         }
         refreshToggles()
 
+        content.findViewById<TextView>(R.id.frameCopyButton).setOnClickListener {
+            animation.copiedFrameId = frame.id
+            Toast.makeText(this, R.string.frame_copied, Toast.LENGTH_SHORT).show()
+        }
+        content.findViewById<TextView>(R.id.framePasteButton).setOnClickListener {
+            val src = animation.copiedFrameId
+            if (src > 0 && currentLayers.any { it.id == src }) {
+                canvasView.duplicateLayer(src)
+                rebuildFrameStrip()
+            }
+        }
+        content.findViewById<TextView>(R.id.frameReverseButton).setOnClickListener {
+            reverseFrames()
+        }
+        val multiTrackButton = content.findViewById<TextView>(R.id.frameMultiTrackButton)
+        multiTrackButton.text = (if (animation.multiTrack) "\u2713  " else "    ") +
+            getString(R.string.frame_multi_track)
+        multiTrackButton.setOnClickListener {
+            animation.multiTrack = !animation.multiTrack
+            multiTrackButton.text = (if (animation.multiTrack) "\u2713  " else "    ") +
+                getString(R.string.frame_multi_track)
+            rebuildFrameStrip()
+        }
+        content.findViewById<TextView>(R.id.frameExportZipButton).setOnClickListener {
+            frameOptionsPopup?.dismiss()
+            exportTransparentZip()
+        }
+
         holdSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 animation.setHold(frame.id, progress + 1)
@@ -2051,6 +2079,80 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Five-slider editor for a keyframe's transform (X, Y, Scale, Rotation, Opacity). */
+    /** Reverses the frame order (top-to-bottom) for seamless return motions. */
+    private fun reverseFrames() {
+        val ids = frameLayers().map { it.id }
+        if (ids.size < 2) return
+        for (i in 0 until ids.size - 1) {
+            for (k in 0 until ids.size - 1 - i) {
+                canvasView.moveLayerDown(ids[i])
+            }
+        }
+        rebuildFrameStrip()
+    }
+
+    /** Exports every frame as a numbered transparent PNG inside one ZIP archive. */
+    private fun exportTransparentZip() {
+        if (animExporting) return
+        val frames = frameLayers()
+        if (frames.isEmpty()) return
+        animExporting = true
+        val ids = frames.map { it.id }
+        val holds = frames.map { animation.holdFor(it.id) }
+        val bgWasVisible = currentLayers.firstOrNull { it.isBackground }?.isVisible ?: true
+        canvasView.setBackgroundVisible(false)
+        val out = java.io.ByteArrayOutputStream()
+        val zip = java.util.zip.ZipOutputStream(out)
+        var index = 0
+
+        fun step() {
+            if (index >= ids.size) {
+                try {
+                    zip.close()
+                } catch (e: Exception) {
+                    // ignore
+                }
+                canvasView.setBackgroundVisible(bgWasVisible)
+                animExporting = false
+                val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+                Thread {
+                    val uri = exportManager.saveBytes(
+                        out.toByteArray(), "ProBrush-Frames-$stamp.zip", "application/zip"
+                    )
+                    runOnUiThread {
+                        Toast.makeText(
+                            this,
+                            if (uri == null) R.string.pref_export_failed else R.string.pref_export_done,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }.start()
+                return
+            }
+            val size = AnimationExporter.SIZE
+            canvasView.renderFrameForExport(ids[index], size) { bitmap ->
+                Thread {
+                    try {
+                        synchronized(zip) {
+                            zip.putNextEntry(
+                                java.util.zip.ZipEntry(
+                                    "frame_" + String.format(Locale.US, "%03d", index + 1) + ".png"
+                                )
+                            )
+                            bitmap.compress(Bitmap.CompressFormat.PNG, 100, zip)
+                            zip.closeEntry()
+                        }
+                    } catch (e: Exception) {
+                        // ignore a bad frame
+                    }
+                    index++
+                    runOnUiThread { step() }
+                }.start()
+            }
+        }
+        step()
+    }
+
     private fun showKeyframeEditor(frame: LayerInfo, frameIndex: Int, values: FloatArray) {
         val density = resources.displayMetrics.density
         val box = LinearLayout(this).apply {
@@ -2073,6 +2175,18 @@ class MainActivity : ComponentActivity() {
             3 -> state[i].roundToInt().toString() + "\u00B0"
             else -> (state[i] * 100f).roundToInt().toString() + "%"
         }
+
+        val easingRow = TextView(this)
+        easingRow.text = "Easing: " + keyframes.easingAt(frame.id, frameIndex).label
+        easingRow.setTextColor(Color.parseColor("#FF0A84FF"))
+        easingRow.textSize = 13f
+        easingRow.setPadding(0, (8f * density).toInt(), 0, (4f * density).toInt())
+        easingRow.setOnClickListener {
+            val next = keyframes.cycleEasing(frame.id, frameIndex)
+            easingRow.text = "Easing: " + next.label
+            applyKeyframeForFrame(frame.id, frameIndex)
+        }
+        box.addView(easingRow)
 
         for (i in 0 until 5) {
             val label = TextView(this)
