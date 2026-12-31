@@ -441,6 +441,16 @@ Plume, Dragon / Fish Scales) — 21 more presets, 82 brushes in total. Their 256
 procedural tip and grain textures are generated lazily on the GL thread when first
 selected.
 
+### Multi-track timeline
+
+With **Multi-Track View** on, `AnimationTimelineView` switches to stacked lanes
+(`applyLanes`): one lane per layer group (ungrouped frames get their own), each labelled
+`Track N: Group X`, drawn with the same frame width and a shared horizontal scroll so
+the frame columns stay vertically aligned. The timeline grows from 76dp to 136–168dp,
+tapping a lane frame activates that layer, and during playback
+`applyMultiTrackFrame(index)` shows each lane's frame at the current index and hides
+the rest so Character + FX + Background animate together.
+
 ## Procreate Dreams animation upgrades
 
 - **Keyframe easing curves**: every keyframe carries its own curve — Linear, Ease In,
