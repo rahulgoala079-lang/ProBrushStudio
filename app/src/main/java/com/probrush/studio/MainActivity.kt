@@ -1971,7 +1971,7 @@ class MainActivity : ComponentActivity() {
     /** Builds the stacked parallel track lanes when Multi-Track view is on. */
     private fun rebuildTrackLanes(layers: List<LayerInfo>) {
         if (!animation.multiTrack) {
-            animTimeline.setLanes(emptyList())
+            animTimeline.applyLanes(emptyList())
             setTimelineHeight(76)
             return
         }
@@ -2000,7 +2000,7 @@ class MainActivity : ComponentActivity() {
             lanes.add(AnimationTimelineView.Lane(name, frames))
             trackNo++
         }
-        animTimeline.setLanes(lanes)
+        animTimeline.applyLanes(lanes)
         setTimelineHeight(if (lanes.size <= 2) 136 else 168)
     }
 

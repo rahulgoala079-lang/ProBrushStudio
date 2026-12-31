@@ -117,7 +117,7 @@ class AnimationTimelineView @JvmOverloads constructor(
     }
 
     /** Replaces the parallel track lanes (Multi-Track view); pass empty to go single-row. */
-    fun setLanes(list: List<Lane>) {
+    fun applyLanes(list: List<Lane>) {
         lanes = list
         invalidate()
     }
