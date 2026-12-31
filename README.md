@@ -441,6 +441,17 @@ Plume, Dragon / Fish Scales) — 21 more presets, 82 brushes in total. Their 256
 procedural tip and grain textures are generated lazily on the GL thread when first
 selected.
 
+## Procreate Dreams animation upgrades
+
+- **Keyframe easing curves**: every keyframe carries its own curve — Linear, Ease In,
+  Ease Out, Ease In-Out and Elastic / Bounce — cycled from the easing row in the
+  keyframe editor and applied in `KeyframeAnimator.sample`.
+- **Batch frame tools** in the Frame Options popover: Copy Frame / Paste Frame (layer
+  clipboard), Reverse Frames and a Multi-Track View toggle.
+- **Export Transparent Frames (ZIP)**: renders every frame with the background hidden
+  and writes numbered lossless PNGs (`frame_001.png`, ...) into one ZIP via
+  `ZipOutputStream`.
+
 ## Animated camera track
 
 **Camera Track** in the Animation Settings popover turns on a 16:9 CAM viewfinder
