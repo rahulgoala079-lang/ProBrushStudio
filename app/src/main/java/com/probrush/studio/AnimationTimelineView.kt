@@ -32,6 +32,16 @@ class AnimationTimelineView @JvmOverloads constructor(
         val keyframe: Boolean = false
     )
 
+    /** One parallel track lane in Multi-Track view. */
+    class Lane(val name: String, val frames: List<Frame>)
+
+    var lanes: List<Lane> = emptyList()
+    var onLaneTap: ((Int, Int) -> Unit)? = null
+    private val laneLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FF8E8E93")
+        textSize = 9f * resources.displayMetrics.density
+    }
+
     var onFrameTap: ((Int) -> Unit)? = null
     var onFrameLongPress: ((Int) -> Unit)? = null
     var onFrameScrub: ((Int) -> Unit)? = null
@@ -106,6 +116,12 @@ class AnimationTimelineView @JvmOverloads constructor(
         return index.coerceIn(0, frames.size - 1)
     }
 
+    /** Replaces the parallel track lanes (Multi-Track view); pass empty to go single-row. */
+    fun setLanes(list: List<Lane>) {
+        lanes = list
+        invalidate()
+    }
+
     /** Replaces the frame list; the active frame pulses its selection ring. */
     fun setFrames(list: List<Frame>) {
         val previouslyActive = frames.indexOfFirst { it.active }
@@ -134,11 +150,21 @@ class AnimationTimelineView @JvmOverloads constructor(
         scrollX = scrollX.coerceIn(0f, maxScroll())
     }
 
-    private fun maxScroll(): Float =
-        (frames.size * itemWidth() - gap - width).coerceAtLeast(0f)
+    private fun maxScroll(): Float {
+        val n = if (lanes.isNotEmpty()) {
+            lanes.maxOfOrNull { it.frames.size } ?: 0
+        } else {
+            frames.size
+        }
+        return (n * itemWidth() - gap - width).coerceAtLeast(0f)
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        if (lanes.isNotEmpty()) {
+            drawLanes(canvas)
+            return
+        }
         for (i in frames.indices) {
             val frame = frames[i]
             val x = i * itemWidth() - scrollX
@@ -202,7 +228,102 @@ class AnimationTimelineView @JvmOverloads constructor(
         }
     }
 
+    /** Draws up to 4 stacked lanes with aligned frame columns (shared scroll). */
+    private fun drawLanes(canvas: Canvas) {
+        val count = lanes.size.coerceAtLeast(1)
+        val laneH = height.toFloat() / count
+        val item = minOf(itemSize, laneH - 8f * density)
+        val top0 = 4f * density
+        for (l in lanes.indices) {
+            val lane = lanes[l]
+            val laneTop = l * laneH
+            canvas.drawLine(0f, laneTop, width.toFloat(), laneTop, borderPaint)
+            canvas.drawText(
+                lane.name,
+                4f * density,
+                laneTop + laneH - 3f * density,
+                laneLabelPaint
+            )
+            for (i in lane.frames.indices) {
+                val frame = lane.frames[i]
+                val x = i * itemWidth() - scrollX
+                if (x + item < 0f || x > width) continue
+                val top = laneTop + top0
+                rect.set(x, top, x + item, top + item)
+                canvas.drawRoundRect(rect, corner, corner, bgPaint)
+                val bmp = frame.thumb
+                if (bmp != null) {
+                    canvas.save()
+                    canvas.clipRect(rect)
+                    val side = minOf(bmp.width, bmp.height).toFloat()
+                    val src = android.graphics.Rect(
+                        ((bmp.width - side) * 0.5f).toInt(),
+                        ((bmp.height - side) * 0.5f).toInt(),
+                        ((bmp.width + side) * 0.5f).toInt(),
+                        ((bmp.height + side) * 0.5f).toInt()
+                    )
+                    canvas.drawBitmap(bmp, src, rect, imagePaint)
+                    canvas.restore()
+                }
+                canvas.drawRoundRect(rect, corner, corner, borderPaint)
+                if (frame.active) {
+                    rect.inset(2f * density, 2f * density)
+                    canvas.drawRoundRect(rect, corner, corner, activePaint)
+                    rect.inset(-2f * density, -2f * density)
+                }
+                if (frame.keyframe) {
+                    val cx = x + 8f * density
+                    val cy = top + 8f * density
+                    val r = 4f * density
+                    keyframePath.reset()
+                    keyframePath.moveTo(cx, cy - r)
+                    keyframePath.lineTo(cx + r, cy)
+                    keyframePath.lineTo(cx, cy + r)
+                    keyframePath.lineTo(cx - r, cy)
+                    keyframePath.close()
+                    canvas.drawPath(keyframePath, keyframePaint)
+                }
+            }
+        }
+    }
+
+    private fun laneIndexAt(y: Float): Int {
+        if (lanes.isEmpty()) return -1
+        val laneH = height.toFloat() / lanes.size
+        return (y / laneH).toInt().coerceIn(0, lanes.size - 1)
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (lanes.isNotEmpty()) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    dragging = false
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (kotlin.math.abs(event.x - downX) > slop) dragging = true
+                    if (dragging) {
+                        scrollX = (scrollX - (event.x - downX)).coerceIn(0f, maxScroll())
+                        downX = event.x
+                        invalidate()
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!dragging) {
+                        val lane = laneIndexAt(event.y)
+                        val idx = indexAt(event.x)
+                        if (lane >= 0 && idx >= 0 && idx < lanes[lane].frames.size) {
+                            onLaneTap?.invoke(lane, idx)
+                        }
+                    }
+                    dragging = false
+                    return true
+                }
+            }
+            return true
+        }
         if (frames.isEmpty()) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {

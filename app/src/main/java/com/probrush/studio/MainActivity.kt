@@ -1880,6 +1880,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        animTimeline.onLaneTap = { lane, index ->
+            val lanes = animTimeline.lanes
+            val frames = lanes.getOrNull(lane)?.frames ?: emptyList()
+            val frame = frames.getOrNull(index)
+            if (frame != null) {
+                if (animation.playing) stopAnimationPlayback()
+                canvasView.setActiveLayer(frame.layerId)
+                applyOnionSkin()
+                rebuildFrameStrip()
+            }
+        }
         animTimeline.onFrameLongPress = { index ->
             val frames = stripLayers()
             if (index in frames.indices) showFrameOptionsPopover(frames[index], animTimeline)
@@ -1940,6 +1951,65 @@ class MainActivity : ComponentActivity() {
             )
         }
         animTimeline.setFrames(items)
+        rebuildTrackLanes(layers)
+    }
+
+    /**
+     * Multi-Track playback: every lane shows its frame at [index] and hides the rest,
+     * so Character + FX + Background composite together on each tick.
+     */
+    private fun applyMultiTrackFrame(index: Int) {
+        val lanes = animTimeline.lanes
+        if (lanes.isEmpty()) return
+        for (lane in lanes) {
+            for ((i, f) in lane.frames.withIndex()) {
+                canvasView.setLayerVisible(f.layerId, i == index)
+            }
+        }
+    }
+
+    /** Builds the stacked parallel track lanes when Multi-Track view is on. */
+    private fun rebuildTrackLanes(layers: List<LayerInfo>) {
+        if (!animation.multiTrack) {
+            animTimeline.setLanes(emptyList())
+            setTimelineHeight(76)
+            return
+        }
+        val byGroup = LinkedHashMap<Int, ArrayList<LayerInfo>>()
+        for (l in layers) {
+            byGroup.getOrPut(l.groupId) { ArrayList() }.add(l)
+        }
+        val lanes = ArrayList<AnimationTimelineView.Lane>()
+        var trackNo = 1
+        for ((gid, list) in byGroup) {
+            val frames = ArrayList<AnimationTimelineView.Frame>(list.size)
+            for ((i, f) in list.withIndex()) {
+                frames.add(
+                    AnimationTimelineView.Frame(
+                        layerId = f.id,
+                        thumb = animThumbs[f.id],
+                        hold = animation.holdFor(f.id),
+                        active = f.isActive,
+                        pinned = f.id == animation.pinnedBackgroundId ||
+                            f.id == animation.pinnedForegroundId,
+                        keyframe = keyframes.hasKeyframe(f.id, i)
+                    )
+                )
+            }
+            val name = if (gid == 0) "Track $trackNo" else "Track $trackNo: Group $gid"
+            lanes.add(AnimationTimelineView.Lane(name, frames))
+            trackNo++
+        }
+        animTimeline.setLanes(lanes)
+        setTimelineHeight(if (lanes.size <= 2) 136 else 168)
+    }
+
+    private fun setTimelineHeight(dp: Int) {
+        val container = findViewById<View>(R.id.animationTimeline) ?: return
+        val lp = container.layoutParams
+        lp.height = (dp * resources.displayMetrics.density).toInt()
+        container.layoutParams = lp
+        animTimeline.requestLayout()
     }
 
     /** Procreate frame options: hold duration, pin as background/foreground, duplicate/clear/delete. */
@@ -2289,6 +2359,7 @@ class MainActivity : ComponentActivity() {
             canvasView.setActiveLayer(frame.id)
             applyKeyframeForFrame(frame.id, animPlayIndex)
             applyCameraTrackAt(animPlayIndex)
+            if (animation.multiTrack) applyMultiTrackFrame(animPlayIndex)
             val hold = animation.holdFor(frame.id)
             animHandler.postDelayed(this, (1000L / animation.fps.coerceIn(1, 30)) * hold)
 
